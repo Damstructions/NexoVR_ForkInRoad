@@ -3395,9 +3395,14 @@ int main(void) {
     return 1;
   }
 #else
+  /* O perfil so tem enderecos das bibliotecas do PS VR2, que o NexoVR nao usa: sem ele o jogo roda igual. */
+  static struct fw_profile sem_perfil;
   if (!g_fw) {
-    say("firmware %x.%02x has no profile", fw >> 8, fw & 0xff);
-    return 1;
+    static char nome[12];
+    snprintf(nome, sizeof nome, "%x.%02x", fw >> 8, fw & 0xff);
+    sem_perfil.version = fw;
+    sem_perfil.name = nome;
+    g_fw = &sem_perfil;
   }
   say("firmware %s", g_fw->name);
 #endif
