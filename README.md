@@ -23,12 +23,12 @@ PS VR1 (PS4) games also work in part: that support is **experimental**.
 ## Tested on
 
 **Quest 2** with a **PS5 on firmware 13.60**. Support for Quest Pro, 3 and 3S and for other firmware versions is experimental.
-The original Quest (Quest 1) has its own lighter settings and is experimental too: it may stutter or not work. Tell us how it goes.
+The original Quest (Quest 1) has its own app, `NexoVR-Quest1.apk`, with lighter settings. It is experimental too: it may stutter. Tell us how it goes.
 Played by us: Horizon Call of the Mountain, No Man's Sky, Beat Saber, Synapse, Paint the Town Red VR.
 
 ## Install
 
-1. Install `NexoVR.apk` on the Quest (SideQuest, or `adb install NexoVR.apk`).
+1. Install `NexoVR.apk` on the Quest (SideQuest, or `adb install NexoVR.apk`). **On a Quest 1, use `NexoVR-Quest1.apk`**: the other one closes when it opens.
 2. **Close every game** on the PS5. If you just closed one, wait 1 minute.
 3. Send `NexoVR-PS5.elf` to the console's payload loader (port 9021).
 4. Wait for "NexoVR 1.0.0 ready" on the TV, then open NexoVR on the Quest.
@@ -84,12 +84,12 @@ Jogos de PS VR1 (de PS4) também funcionam em parte: esse suporte é **experimen
 ## Onde foi testado
 
 **Quest 2** com **PS5 no sistema 13.60**. O suporte a Quest Pro, 3 e 3S e a outras versões do sistema é experimental.
-O primeiro Quest (Quest 1) tem ajustes próprios, mais leves, e também é experimental: pode engasgar ou não funcionar. Conte como foi.
+O primeiro Quest (Quest 1) tem um app próprio, o `NexoVR-Quest1.apk`, com ajustes mais leves. Também é experimental: pode engasgar. Conte como foi.
 Jogos que jogamos: Horizon Call of the Mountain, No Man's Sky, Beat Saber, Synapse e Paint the Town Red VR.
 
 ## Instalar
 
-1. Instale o `NexoVR.apk` no Quest (pelo SideQuest ou `adb install NexoVR.apk`).
+1. Instale o `NexoVR.apk` no Quest (pelo SideQuest ou `adb install NexoVR.apk`). **No Quest 1, use o `NexoVR-Quest1.apk`**: o outro fecha ao abrir.
 2. **Feche todos os jogos** no PS5. Se acabou de fechar um, espere 1 minuto.
 3. Envie o `NexoVR-PS5.elf` ao carregador de payloads do console (porta 9021).
 4. Espere o aviso "NexoVR 1.0.0 pronto" na TV e abra o NexoVR no Quest.

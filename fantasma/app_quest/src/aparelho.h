@@ -2,7 +2,7 @@
  * Copyright (C) 2026 LPZ (NexoVR). Additional terms under GPL section 7: see NOTICE.md
  * O que muda de um Quest para outro: so contas, para poder conferir no PC (testes/teste_aparelho.c).
  *
- * Quest 1 ("Quest", Snapdragon 835, 1440x1600 por olho, 72 Hz): NAO TESTADO num aparelho. O ponto de partida vem de conta: o
+ * Quest 1 ("Quest", Snapdragon 835, 1440x1600 por olho, 72 Hz): o ponto de partida vem de conta: o
  * Quest 2 segura 2304x2534, e a GPU do Quest 1 tem menos da metade da forca; 1728x1901 a 72 Hz sao ~40% dos pontos por
  * segundo de 2304x2534 a 90. Dali o app desce ou sobe sozinho pela medida, como nos outros. */
 #ifndef APARELHO_H

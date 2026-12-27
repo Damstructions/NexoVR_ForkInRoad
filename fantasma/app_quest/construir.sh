@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 LPZ (NexoVR). Additional terms under GPL section 7: see NOTICE.md
 # Monta o app do Quest sem Gradle: compila, empacota, alinha e assina.
-#   bash fantasma/app_quest/construir.sh   ->  fantasma/app_quest/build/NexoVR.apk
+#   bash fantasma/app_quest/construir.sh   ->  fantasma/app_quest/build/NexoVR.apk e NexoVR-Quest1.apk
+# Os dois tem o mesmo programa; so muda a lista de aparelhos do manifesto (ver "Quest 1" abaixo).
 set -euo pipefail
 
 AQUI="$(cd "$(dirname "$0")" && pwd)"
@@ -63,15 +64,36 @@ cp "$OXR/arm64-v8a/libopenxr_loader.so" "$LIB/"
 # o numero da versao tem de ser o mesmo no manifesto e no codigo
 M="$(grep -o 'versionCode="[0-9]*"' "$AQUI/AndroidManifest.xml" | tr -dc 0-9)"; C="$(grep "define APP_CODIGO" "$AQUI/src/comum.h" | awk '{print $3}')"
 [ "$M" = "$C" ] || { echo "versao diferente: manifesto $M, comum.h $C"; exit 1; }
-rm -f "$B/base.apk" "$B/alinhado.apk" "$B/NexoVR.apk"
 # o icone, em um tamanho so (o Quest reduz bem)
 R="$B/res/mipmap-xxxhdpi"; rm -rf "$B/res" "$B/res.zip"; mkdir -p "$R"
 cp "$AQUI/../../marca/exportar/nexovr_icone_escuro_512.png" "$R/icone.png"
 "$BT/aapt2.exe" compile --dir "$(cygpath -w "$B/res")" -o "$(cygpath -w "$B/res.zip")"
-"$BT/aapt2.exe" link -o "$B/base.apk" --manifest "$(cygpath -w "$AQUI/AndroidManifest.xml")" -I "$(cygpath -w "$PLAT")" "$(cygpath -w "$B/res.zip")"
+
+# Quest 1: o sistema dele parou no Android 10 e derruba o app ("Unknown device to support: quest3") se a lista tiver um
+# aparelho mais novo que ele. Os outros precisam do proprio nome na lista, ou rodam como modelo antigo. Por isso, dois pacotes.
+LISTA='quest|quest2|questpro|quest3|quest3s'
+[ "$(grep -cF "android:value=\"$LISTA\"" "$AQUI/AndroidManifest.xml")" = 1 ] || { echo "a lista de aparelhos do manifesto mudou"; exit 1; }
+mkdir -p "$B/quest1"
+sed "s/android:value=\"$LISTA\"/android:value=\"quest|quest2\"/" "$AQUI/AndroidManifest.xml" > "$B/quest1/AndroidManifest.xml"
+grep -qF 'android:value="quest|quest2"' "$B/quest1/AndroidManifest.xml"
+
+montar() {   # manifesto, nome do pacote
+rm -f "$B/base.apk" "$B/alinhado.apk" "$B/$2"
+"$BT/aapt2.exe" link -o "$B/base.apk" --manifest "$(cygpath -w "$1")" -I "$(cygpath -w "$PLAT")" "$(cygpath -w "$B/res.zip")"
 # as .so vao sem compressao (extractNativeLibs=false) e alinhadas em 16 KB
 ( cd "$B/apk" && "$JDK/bin/jar.exe" --update --no-compress --file "$(cygpath -w "$B/base.apk")" lib/arm64-v8a/libmain.so lib/arm64-v8a/libopenxr_loader.so )
 "$BT/zipalign.exe" -P 16 -f 4 "$(cygpath -w "$B/base.apk")" "$(cygpath -w "$B/alinhado.apk")"
+
+PATH="$JDK/bin:$PATH" "$BT/apksigner.bat" sign --ks "$(cygpath -w "$KS")" --ks-pass "file:$(cygpath -w "$SENHA")" --ks-key-alias nexovr \
+  --out "$(cygpath -w "$B/$2")" "$(cygpath -w "$B/alinhado.apk")" 2> >(sem_java)
+rm -f "$B/$2.idsig"
+
+# conferir
+"$BT/zipalign.exe" -c -P 16 4 "$(cygpath -w "$B/$2")" && echo "alinhamento: ok"
+PATH="$JDK/bin:$PATH" "$BT/apksigner.bat" verify "$(cygpath -w "$B/$2")" 2> >(sem_java) && echo "assinatura: ok"
+"$BT/aapt2.exe" dump badging "$(cygpath -w "$B/$2")" | head -20
+echo "pronto: $B/$2 ($(du -k "$B/$2" | cut -f1) KB)"
+}
 
 # -- assinar com a chave do NexoVR ------------------------------------------------------
 # Fica fora do projeto, na pasta da pessoa. Sem ela o app instalado nao aceita atualizacao: guarde uma copia.
@@ -83,12 +105,5 @@ if [ ! -f "$KS" ]; then
     -keyalg RSA -keysize 4096 -validity 20000 -dname "CN=NexoVR" >/dev/null 2>&1
   echo "chave nova criada em $CHAVE: guarde uma copia"
 fi
-PATH="$JDK/bin:$PATH" "$BT/apksigner.bat" sign --ks "$(cygpath -w "$KS")" --ks-pass "file:$(cygpath -w "$SENHA")" --ks-key-alias nexovr \
-  --out "$(cygpath -w "$B/NexoVR.apk")" "$(cygpath -w "$B/alinhado.apk")" 2> >(sem_java)
-rm -f "$B/NexoVR.apk.idsig"
-
-# -- conferir -----------------------------------------------------------------------
-"$BT/zipalign.exe" -c -P 16 4 "$(cygpath -w "$B/NexoVR.apk")" && echo "alinhamento: ok"
-PATH="$JDK/bin:$PATH" "$BT/apksigner.bat" verify "$(cygpath -w "$B/NexoVR.apk")" 2> >(sem_java) && echo "assinatura: ok"
-"$BT/aapt2.exe" dump badging "$(cygpath -w "$B/NexoVR.apk")" | head -20
-echo "pronto: $B/NexoVR.apk ($(du -k "$B/NexoVR.apk" | cut -f1) KB)"
+montar "$AQUI/AndroidManifest.xml" NexoVR.apk
+montar "$B/quest1/AndroidManifest.xml" NexoVR-Quest1.apk
