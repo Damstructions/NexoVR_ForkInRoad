@@ -9,7 +9,10 @@ PS VR1 (PS4) games also work in part: that support is **experimental**.
 
 **[Português abaixo](#português)**
 
-> **Untested build.** The PS VR2 part was played on our console, but this exact single-file version has only passed our PC tests: it has **not run on a PS5 yet**. Save your progress and expect bugs.
+> **This is a beta.** Played on a Quest 2 with a PS5 on 13.60: Horizon Call of the Mountain, No Man's Sky, Beat Saber, Synapse and Paint the Town Red.
+> The download now packs everything into one file. That packaging is new and has not run on a console yet, so it can crash the game or the PS5. Save your progress first.
+>
+> Something broke? [Tell us here](https://github.com/Lilpez/NexoVR/issues/new/choose).
 
 ## What you need
 
@@ -52,7 +55,7 @@ After restarting the console, send `NexoVR-PS5.elf` again. For the cable, accept
 | The Playroom VR (CUSA04318) | Closes when it opens |
 
 The picture is softer than in PS VR2 games for now. The log is in `/data/nexovr/vr1/agent.log` on the PS5.
-Ninja Legends was played with PS VR1 support as a separate payload. This single-file version passed our PC tests but has **not run on a PS5 yet**.
+Ninja Legends was played with PS VR1 support as a separate payload. Its place inside the single file is new and has not run on a console yet.
 
 ## License
 
@@ -64,7 +67,10 @@ NexoVR is made by [LPZ](https://linktr.ee/lpzdev). You can use and change it, bu
 
 # Português
 
-> **Versão não testada.** A parte de PS VR2 foi jogada no nosso console, mas esta versão num arquivo só passou apenas nos testes de PC: ela **ainda não rodou num PS5**. Salve seu progresso e espere erros.
+> **Versão beta.** Jogado num Quest 2 com PS5 13.60: Horizon Call of the Mountain, No Man's Sky, Beat Saber, Synapse e Paint the Town Red.
+> O download agora junta tudo num arquivo só. Essa junção é nova e ainda não rodou num console, então pode derrubar o jogo ou o PS5. Salve seu progresso antes.
+>
+> Algo deu errado? [Conte aqui](https://github.com/Lilpez/NexoVR/issues/new/choose).
 
 Jogue os jogos de PS VR2 num Meta Quest, com um PS5 que rode programas caseiros. Não precisa ter o PS VR2.
 Jogos de PS VR1 (de PS4) também funcionam em parte: esse suporte é **experimental**.
@@ -110,7 +116,7 @@ Depois de reiniciar o console, envie o `NexoVR-PS5.elf` de novo. Para usar o cab
 | The Playroom VR (CUSA04318) | Fecha ao abrir |
 
 Por enquanto a imagem é menos nítida que nos jogos de PS VR2. O registro fica em `/data/nexovr/vr1/agent.log`, no PS5.
-O Ninja Legends foi jogado com o PS VR1 num programa separado. Esta versão num arquivo só passou nos testes de PC, mas **ainda não rodou num PS5**.
+O Ninja Legends foi jogado com o PS VR1 num programa separado. A junção dele no arquivo único é nova e ainda não rodou num console.
 
 ## Licença
 

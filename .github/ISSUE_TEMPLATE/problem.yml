@@ -1,0 +1,61 @@
+name: Something broke / Algo deu errado
+description: Tell us what happened in a game / Conte o que aconteceu num jogo
+title: "[Game / Jogo] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Write in English or Portuguese. / Escreva em inglês ou português.
+  - type: dropdown
+    id: quest
+    attributes:
+      label: Quest model / Modelo do Quest
+      options:
+        - Quest 1
+        - Quest 2
+        - Quest Pro
+        - Quest 3
+        - Quest 3S
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: PS5 model and firmware / Modelo e sistema do PS5
+      placeholder: "PS5 Slim, 13.60"
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game / Jogo
+      placeholder: "Beat Saber (PS VR2)"
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection / Conexão
+      options:
+        - Wi-Fi
+        - USB cable / Cabo USB
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened? / O que aconteceu?
+      description: What you did, what you saw, and whether the game or the PS5 crashed. / O que você fez, o que viu e se o jogo ou o PS5 caiu.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / Registros
+      description: |
+        Optional, but it helps a lot. On the PS5: `/data/nexovr/residente.log`. If you sent NexoVR again after the problem, use `residente_anterior.log`. For PS VR1 games, add `/data/nexovr/vr1/agent.log`.
+        This page is public: check the files first, they can show your local network address and the games you opened.
+
+        Opcional, mas ajuda muito. No PS5: `/data/nexovr/residente.log`. Se você enviou o NexoVR de novo depois do problema, use o `residente_anterior.log`. Em jogos de PS VR1, junte o `/data/nexovr/vr1/agent.log`.
+        Esta página é pública: olhe os arquivos antes, eles podem mostrar o endereço da sua rede local e os jogos que você abriu.
+      placeholder: Drag the files here / Arraste os arquivos aqui
