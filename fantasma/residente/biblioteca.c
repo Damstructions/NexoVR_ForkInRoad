@@ -13,11 +13,13 @@
  *            "NXST" aberto[16] estado u32 resultado u32   a cada segundo
  *            "NXFD" id[16] png               a arte de fundo do jogo (pic0.png do PS5), quando o Quest pede
  *            "NXVA" codigo u32 versao[16]    o app novo que ha em /data/nexovr (0 = nenhum) e a versao daqui
+ *            "NXRL" texto                    o registro do PS5 (relatorio.h), quando o Quest pede
  *   do Quest: "NXAB" id[16]               abrir este jogo
  *             "NXLI"                      mandar a lista de novo
  *             "NXFD" id[16]               mandar a arte de fundo deste jogo
  *             "NXTE"                      medir a rede: 5 s de "NXTD" o mais rapido que der, e "NXTF" no fim
  *             "NXFE"                      fechar o jogo aberto
+ *             "NXRL"                      mandar o registro, para o "Relatar um problema"
  *             "NXAT"                      instalar no Quest, pelo cabo, o app novo que esta no PS5
  * So le arquivos do sistema (/user/appmeta); nao escreve em nada. */
 #include <arpa/inet.h>
@@ -38,6 +40,8 @@
 #include "cabo.h"
 #include "vr1.h"
 #include "../src/prazo.h"
+#include "relatorio.h"
+#include "versao.h"
 
 void diga(const char *f, ...) __attribute__((format(printf, 1, 2)));
 uint32_t residente_ip_quest(void);   /* main.c: o Quest achado na rede (0 = sem) */
@@ -494,7 +498,7 @@ static void conversar(int fd, int cabo)
         char c[160];
         const uint32_t a = app_no_ps5(c);
         memcpy(m, &a, 4);
-        memcpy(m + 4, "1.0.0", 5);
+        memcpy(m + 4, NEXO_VERSAO, sizeof NEXO_VERSAO);
         if (mandar(fd, "NXVA", m, sizeof m, NULL, 0)) return;
     }
     uint8_t b[512];
@@ -539,6 +543,13 @@ static void conversar(int fd, int cabo)
             } else if (!memcmp(b, "NXTE", 4)) {
                 if (medir_rede(fd)) return;
                 estado = 0;
+            } else if (!memcmp(b, "NXRL", 4)) {
+                uint32_t nr = 0;
+                char *r = rel_juntar("/data/nexovr", &nr);
+                diga("biblioteca: o Quest pediu o registro para um relatorio (%u bytes)", nr);
+                const int foi = r ? mandar(fd, "NXRL", r, nr, NULL, 0) : 0;
+                free(r);
+                if (foi) return;
             } else if (!memcmp(b, "NXFE", 4)) {
                 s_quer_fechar = 1;
             } else if (!memcmp(b, "NXAT", 4)) {

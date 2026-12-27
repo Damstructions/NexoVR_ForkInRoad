@@ -30,7 +30,7 @@ static struct {
     int64_t atraso_novo;
     uint64_t vale_em;                /* o instante da pose, no nosso relogio */
     float pos[3], q[4], lin[3], ang[3], olhos;
-    /* o centro do jogo, no espaco do Quest: so anda no chao e gira em pe; a altura e a de verdade */
+    /* o centro do jogo, no espaco do Quest: anda no chao e gira em pe; a altura e a do chao, ou a dos olhos se o jogo pedir */
     float centro[3], vira[4];        /* vira: do Quest para o jogo */
     uint32_t vezes;                  /* quantas vezes centrou */
     int pedido;
@@ -81,7 +81,7 @@ static void centrar(const float pos[3], const float q[4])
         s.vira[3] = w > 1e-3f ? w : 0;
     }
     s.centro[0] = pos[0];
-    s.centro[1] = pos[1];            /* so vale com a chave de teste 2 */
+    s.centro[1] = fan_altura_olhos = pos[1];   /* so conta quando o jogo mede a altura a partir dos olhos */
     s.centro[2] = pos[2];
     s.vezes++;
     s.pedido = 0;
@@ -92,7 +92,7 @@ static void para_jogo(float pos[3], float q[4], float lin[3], float ang[3])
     const float p[3] = {pos[0] - s.centro[0], pos[1], pos[2] - s.centro[2]};
     float a[3], b[3], g[4];
     fan_qrot(s.vira, p, pos);
-    if (fan_ao_vivo & 2)
+    if (fan_dos_olhos())
         pos[1] -= s.centro[1];
     if (fan_ao_vivo & 8)
         pos[0] = pos[2] = 0;
@@ -112,7 +112,7 @@ void cab_volta(float pos[3], float q[4])
     fan_qrot(v, pos, p);
     fan_qmul(v, q, g);
     pos[0] = p[0] + s.centro[0];
-    pos[1] = p[1];
+    pos[1] = p[1] + (fan_dos_olhos() ? s.centro[1] : 0);
     pos[2] = p[2] + s.centro[2];
     pthread_mutex_unlock(&s_lock);
     memcpy(q, g, 16);
@@ -266,6 +266,11 @@ int cab_pose(uint64_t t, fan_pose *o)
     if (!cab_pose_nova(t, o))
         return 0;
     pthread_mutex_lock(&s_lock);
+    static int olhos_antes;
+    if (olhos_antes != fan_dos_olhos()) {   /* o jogo trocou de referencia: as respostas guardadas tem a altura velha */
+        olhos_antes = !olhos_antes;
+        memset(s_fixas, 0, sizeof s_fixas);
+    }
     s_giro.pedidos++;
     int achou = -1;
     for (int i = 0; t && i < FIXAS; i++)

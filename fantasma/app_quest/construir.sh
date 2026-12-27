@@ -77,11 +77,21 @@ mkdir -p "$B/quest1"
 sed "s/android:value=\"$LISTA\"/android:value=\"quest|quest2\"/" "$AQUI/AndroidManifest.xml" > "$B/quest1/AndroidManifest.xml"
 grep -qF 'android:value="quest|quest2"' "$B/quest1/AndroidManifest.xml"
 
+# -- o pouco de Java (baixar e instalar a versao nova) e o programa do PS5, que vai dentro do app --
+rm -rf "$B/java"; mkdir -p "$B/java" "$B/apk/assets"
+"$JDK/bin/javac.exe" --release 11 -nowarn -Xlint:-options -cp "$(cygpath -w "$PLAT")" -d "$(cygpath -w "$B/java")" "$(cygpath -w "$AQUI/java/com/nexovr/app/Atualizador.java")" "$(cygpath -w "$AQUI/java/com/nexovr/app/Relato.java")"
+"$JDK/bin/java.exe" -cp "$(cygpath -w "$BT/lib/d8.jar")" com.android.tools.r8.D8 --release --min-api 29 --lib "$(cygpath -w "$PLAT")" \
+  --output "$(cygpath -w "$B/apk")" $(find "$B/java" -name '*.class' -exec cygpath -w {} \;)
+V="$(grep 'define APP_VERSAO' "$AQUI/src/comum.h" | cut -d'"' -f2)"; ELF="$AQUI/../build/NexoVR-PS5.elf"
+[ -f "$ELF" ] || { echo "falta o programa do PS5: rode construir_residente.sh antes"; exit 1; }
+grep -qaF "NexoVR $V ready" "$ELF" || { echo "o programa do PS5 nao e da versao $V: rode construir_residente.sh"; exit 1; }
+cp "$ELF" "$B/apk/assets/nexovr-ps5.elf"
+
 montar() {   # manifesto, nome do pacote
 rm -f "$B/base.apk" "$B/alinhado.apk" "$B/$2"
 "$BT/aapt2.exe" link -o "$B/base.apk" --manifest "$(cygpath -w "$1")" -I "$(cygpath -w "$PLAT")" "$(cygpath -w "$B/res.zip")"
 # as .so vao sem compressao (extractNativeLibs=false) e alinhadas em 16 KB
-( cd "$B/apk" && "$JDK/bin/jar.exe" --update --no-compress --file "$(cygpath -w "$B/base.apk")" lib/arm64-v8a/libmain.so lib/arm64-v8a/libopenxr_loader.so )
+( cd "$B/apk" && "$JDK/bin/jar.exe" --update --no-compress --file "$(cygpath -w "$B/base.apk")" lib/arm64-v8a/libmain.so lib/arm64-v8a/libopenxr_loader.so && "$JDK/bin/jar.exe" --update --file "$(cygpath -w "$B/base.apk")" classes.dex assets/nexovr-ps5.elf )
 "$BT/zipalign.exe" -P 16 -f 4 "$(cygpath -w "$B/base.apk")" "$(cygpath -w "$B/alinhado.apk")"
 
 PATH="$JDK/bin:$PATH" "$BT/apksigner.bat" sign --ks "$(cygpath -w "$KS")" --ks-pass "file:$(cygpath -w "$SENHA")" --ks-key-alias nexovr \

@@ -5,6 +5,7 @@
 #include "comum.h"
 #include "nexo.h"
 #include "aparelho.h"
+#include "atualizar.h"
 
 #include <android/configuration.h>
 
@@ -898,6 +899,7 @@ void android_main(struct android_app *app)
     ajustes_ler(app->activity->externalDataPath);
     rede_iniciar(app->activity->externalDataPath);
     biblio_iniciar();
+    atu_iniciar(app->activity);
     video_iniciar();
     som_iniciar();
     pthread_t tc;

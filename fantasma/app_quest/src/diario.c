@@ -6,6 +6,7 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -40,17 +41,9 @@ void diario(int prio, const char *f, ...)
 
 static int num(char c) { return c >= '0' && c <= '9'; }
 
-int diario_gravar(const char *arquivo, const char *cabecalho)
+/* b tem de acabar em zero */
+static void sem_enderecos(FILE *f, const char *b, size_t n)
 {
-    static char b[CABE + 1];
-    pthread_mutex_lock(&s_trava);
-    const size_t n = s_tem;
-    for (size_t i = 0; i < n; i++) b[i] = s_anel[(s_ini + i) % CABE];
-    pthread_mutex_unlock(&s_trava);
-    b[n] = 0;
-    FILE *f = fopen(arquivo, "w");
-    if (!f) return -1;
-    fputs(cabecalho, f);
     for (size_t i = 0; i < n;) {   /* quatro numeros com ponto no meio = um endereco: vira x.x.x.x */
         size_t j = i;
         int grupos = 0;
@@ -63,5 +56,41 @@ int diario_gravar(const char *arquivo, const char *cabecalho)
         if (grupos == 4 && (i == 0 || !num(b[i - 1]))) { fputs("x.x.x.x", f); i = j; }
         else fputc(b[i++], f);
     }
+}
+
+static char s_arquivo[480];
+static _Atomic int s_falta;   /* o registro do PS5 ainda nao entrou no arquivo */
+int diario_inteiro(void) { return !s_falta; }
+int diario_gravar(const char *arquivo, const char *cabecalho)
+{
+    static char b[CABE + 1];
+    pthread_mutex_lock(&s_trava);
+    const size_t n = s_tem;
+    for (size_t i = 0; i < n; i++) b[i] = s_anel[(s_ini + i) % CABE];
+    pthread_mutex_unlock(&s_trava);
+    b[n] = 0;
+    FILE *f = fopen(arquivo, "w");
+    if (!f) return -1;
+    fputs(cabecalho, f);
+    sem_enderecos(f, b, n);
+    snprintf(s_arquivo, sizeof s_arquivo, "%s", arquivo);
+    s_falta = 1;
     return fclose(f) == 0 ? 0 : -1;
+}
+
+void diario_anexar(const uint8_t *d, uint32_t n)
+{
+    if (!s_arquivo[0] || !n) return;
+    char *b = malloc((size_t)n + 1);
+    if (!b) return;
+    memcpy(b, d, n);
+    b[n] = 0;
+    FILE *f = fopen(s_arquivo, "a");
+    if (f) {
+        sem_enderecos(f, b, n);
+        fclose(f);
+    }
+    s_arquivo[0] = 0;   /* uma vez por relatorio */
+    s_falta = 0;
+    free(b);
 }

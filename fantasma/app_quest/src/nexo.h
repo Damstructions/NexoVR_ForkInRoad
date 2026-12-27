@@ -64,6 +64,7 @@ void biblio_abrir(const char *id);
 void biblio_pedir_fundo(const char *id);
 void biblio_fechar_jogo(void);
 void biblio_atualizar_app(void);
+int biblio_pedir_registro(void);   /* 1 = pedido; chega depois e vai para o relatorio */
 typedef struct { int estado, cabo; float mbps; double ini, de, ult, buraco, bytes; } teste_t;   /* 0 nada, 1 medindo, 2 pronto, 3 nao deu */
 extern teste_t g_teste;
 void biblio_testar(void);

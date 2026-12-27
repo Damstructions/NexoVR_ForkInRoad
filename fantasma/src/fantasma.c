@@ -22,6 +22,8 @@
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
 volatile unsigned fan_frame_us = FAN_FRAME_US_PADRAO;
 volatile unsigned fan_ao_vivo;
+volatile int fan_coordenadas = 2;
+volatile float fan_altura_olhos = 1.6f;
 static int s_disse_ritmo;
 static struct {
     struct { uint64_t frame, time; } slot[FRAME_SLOTS];
@@ -96,7 +98,7 @@ void fan_pose_at(uint64_t t, fan_pose *o)
     const float qx[4] = {sinf(pitch * 0.5f), 0, 0, cosf(pitch * 0.5f)};
     fan_qmul(qy, qx, o->quat);
     o->pos[0] = sway;
-    o->pos[1] = 1.6f;
+    o->pos[1] = fan_dos_olhos() ? 0 : 1.6f;
     o->lin_vel[0] = sway_v;
     /* em torno dos eixos do mundo: giro em Y mais a inclinacao no X ja girado */
     const float ax[3] = {pitch_v, 0, 0};
@@ -600,6 +602,72 @@ int fan_sceHmd2ReprojectionSetRenderConfig(uint64_t half_rate, uint64_t r0, uint
 }
 
 /* O espelho do sistema na TV nao existe aqui: quem usa desenha a TV. */
+/* Tamanhos e estado como o Othervisor responde (bps2414, GPL-3.0-or-later). Sem resposta, o jogo lia o nosso codigo
+ * de erro como tamanho e pedia mais de 2 GB de memoria. */
+fan_size_align fan_sceHmd2ReprojectionQuerySeeThroughBufferSizeAlign(void)
+{
+    FIRST("QuerySeeThroughBufferSizeAlign");
+    return (fan_size_align){0x1106000, 0x100};
+}
+int fan_sceHmd2ReprojectionGetStatus(void *status)
+{
+    FIRST("ReprojectionGetStatus");
+    if (!status)
+        return (int)0x8A720008;
+    uint8_t r[0x68] = {0};
+    const uint64_t agora = fan_host_now_us();
+    for (int i = 0; i < 4; i++) {
+        const uint64_t t = agora + (uint64_t)i * 3000u;
+        memcpy(r + 0x28 + i * 8, &t, 8);
+    }
+    memcpy(status, r, sizeof r);
+    return 0;
+}
+
+/* -- A janela "ligue o PS VR2" do sistema (libSceVrSetupDialog) -----------------
+ * O jogo a abre quando a pessoa escolhe jogar em VR. A verdadeira espera um PS VR2 e nunca termina. A nossa termina na
+ * hora, com "tudo certo". O comportamento e os codigos sao do Othervisor (bps2414, GPL-3.0-or-later). */
+enum { JAN_NADA, JAN_PRONTA, JAN_ABERTA, JAN_TERMINOU };
+static int s_janela;
+int fan_sceVrSetupDialogInitialize(void)
+{
+    int nada = JAN_NADA;
+    const int ok = __atomic_compare_exchange_n(&s_janela, &nada, JAN_PRONTA, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+    fan_host_log("janela do PS VR2: o jogo a preparou");
+    return ok ? 0 : (int)0x8A7C0002;
+}
+int fan_sceVrSetupDialogTerminate(void)
+{
+    return __atomic_exchange_n(&s_janela, JAN_NADA, __ATOMIC_ACQ_REL) == JAN_NADA ? (int)0x8A7C0001 : 0;
+}
+int fan_sceVrSetupDialogOpen(const void *param)
+{
+    if (__atomic_load_n(&s_janela, __ATOMIC_ACQUIRE) == JAN_NADA)
+        return (int)0x8A7C0001;
+    if (!param)
+        return (int)0x8A7C0003;
+    __atomic_store_n(&s_janela, JAN_TERMINOU, __ATOMIC_RELEASE);
+    fan_host_log("janela do PS VR2: o jogo a abriu; respondida com tudo certo");
+    return 0;
+}
+int fan_sceVrSetupDialogClose(void)
+{
+    return __atomic_load_n(&s_janela, __ATOMIC_ACQUIRE) == JAN_NADA ? (int)0x8A7C0001 : 0;
+}
+int fan_sceVrSetupDialogUpdateStatus(void) { return __atomic_load_n(&s_janela, __ATOMIC_ACQUIRE); }
+int fan_sceVrSetupDialogGetStatus(void) { return __atomic_load_n(&s_janela, __ATOMIC_ACQUIRE); }
+int fan_sceVrSetupDialogGetResult(int32_t *resultado)
+{
+    if (!resultado)
+        return (int)0x8A7C0003;
+    if (__atomic_load_n(&s_janela, __ATOMIC_ACQUIRE) != JAN_TERMINOU) {
+        *resultado = 1;                  /* a pessoa desistiu */
+        return (int)0x8A7C0005;
+    }
+    *resultado = 0;
+    return 0;
+}
+
 fan_size_align fan_sceHmd2ReprojectionGetMirroringWorkMemorySizeAlign(void) { return (fan_size_align){0x10000, 0x10000}; }
 fan_size_align fan_sceHmd2ReprojectionGetMirroringDisplayBufferSizeAlign(void) { return (fan_size_align){0x10000, 0x10000}; }
 int fan_sceHmd2ReprojectionSetMirroringOption(const void *opt) { (void)opt; FIRST("SetMirroringOption"); return 0; }
@@ -619,15 +687,34 @@ int fan_sceVrTracker2QueryMemory(const void *param, void *out)
     return 0;
 }
 
-int fan_sceVrTracker2Initialize(const void *param) { (void)param; FIRST("VrTracker2Initialize"); return 0; }
+/* A palavra 13 do pedido (0x48 bytes no plugin do Unity) ja escolhe a referencia, sem o jogo chamar SetCoordinateSystem.
+ * Achado do Othervisor, de bps2414 (GPL-3.0-or-later, github.com/bps2414/othervisor, ps5/libraries/vrtracker2.c). */
+int fan_sceVrTracker2Initialize(const void *param)
+{
+    uint32_t w[14] = {0};
+    if (param) {
+        memcpy(w, param, 4);
+        if (w[0] >= sizeof w && w[0] <= 0x100)
+            memcpy(w, param, sizeof w);
+    }
+    fan_host_log("[fantasma] VrTracker2Initialize tam 0x%x, palavra 1=%u 12=%u, referencia %u%s", w[0], w[1], w[12], w[13],
+                 w[13] == 1 ? " (altura a partir dos olhos)" : "");
+    if (w[13] == 1)
+        fan_coordenadas = 1;
+    return 0;
+}
 int fan_sceVrTracker2Finalize(void) { FIRST("VrTracker2Finalize"); return 0; }
 
-/* 1 = a partir do aparelho, 2 = a partir do chao. As nossas posicoes sao sempre a partir do chao. */
-static int s_coordenadas = 2;
+/* 0 = o chao sob a cabeca, 1 = os olhos de quem centralizou, 2 = a sala. O plugin do Unity trata a 1 como "aparelho" e a
+ * 0 e a 2 como "chao" (psvr2.prx, QueryTrackingOriginMode), e o Othervisor (bps2414, GPL-3.0-or-later) diz o mesmo. Antes a
+ * altura vinha sempre do chao: num jogo sentado, a cabeca aparecia mais de 1 m acima do lugar. */
 int fan_sceVrTracker2SetCoordinateSystem(int qual)
 {
-    FIRST("VrTracker2SetCoordinateSystem %d", qual);
-    s_coordenadas = qual;
+    if (qual < 0 || qual > 2)
+        return (int)0x8A740006;
+    if (qual != fan_coordenadas)
+        fan_host_log("[fantasma] VrTracker2SetCoordinateSystem %d%s", qual, qual == 1 ? ": altura a partir dos olhos" : "");
+    fan_coordenadas = qual;
     return 0;
 }
 int fan_sceVrTracker2GetCoordinateSystem(int *qual)
@@ -635,9 +722,25 @@ int fan_sceVrTracker2GetCoordinateSystem(int *qual)
     FIRST("VrTracker2GetCoordinateSystem");
     if (!qual)
         return refuse("GetCoordinateSystem: ponteiro nulo");
-    *qual = s_coordenadas;
+    *qual = fan_coordenadas;
     return 0;
 }
+/* Onde fica a origem de outra referencia, vista da atual: +0 posicao, +0x10 giro (0x40 bytes). Do Othervisor. */
+int fan_sceVrTracker2LocateCoordinateSystem(int qual, void *pose)
+{
+    FIRST("VrTracker2LocateCoordinateSystem %d", qual);
+    if (qual < 0 || qual > 2 || !pose)
+        return (int)0x8A740006;
+    float p[16] = {0};
+    p[1] = ((qual == 1) - (fan_coordenadas == 1)) * fan_altura_olhos;
+    p[7] = 1;
+    memcpy(pose, p, sizeof p);
+    return 0;
+}
+/* Quem joga sentado nao tem contorno: o erro que o proprio sistema usa para isso (codigo do Othervisor, bps2414,
+ * GPL-3.0-or-later), que os jogos esperam, no lugar da nossa recusa generica. O limite de verdade e o do Quest. */
+int fan_sceVrTracker2GetPlayAreaBoundaryGeometry(void *contorno) { (void)contorno; FIRST("contorno da area: nenhum"); return (int)0x8A740021; }
+int fan_sceVrTracker2GetPlayAreaOrientedBoundingBox(void *caixa) { (void)caixa; FIRST("caixa da area: nenhuma"); return (int)0x8A740021; }
 
 int fan_sceVrTracker2RegisterDevice(int type, int handle)
 {

@@ -27,3 +27,10 @@ sed 's/\r$//' ../vr1/ghost/ps4/payload/main.c | sed -n '/^static struct sockaddr
 gcc -std=gnu11 -Wall -Wextra -fsanitize=address,undefined -O1 -g teste_vr1_porta.c -o ../build/testes/teste_vr1_porta -lpthread
 ../build/testes/teste_vr1_porta
 sh ./rodar_religar.sh
+gcc -std=gnu11 -Wall -Wextra -fsanitize=address,undefined -O1 -g -Ifalso_android teste_relatorio.c -o ../build/testes/teste_relatorio -lpthread
+../build/testes/teste_relatorio
+# o menu de verdade precisa dos cabecalhos do NDK (GLES3, KHR, jni.h): sem eles em build/testes/ndk, pula
+if [ -f ../build/testes/ndk/jni.h ]; then
+gcc -std=gnu11 -Wall -Wextra -fsanitize=address,undefined -O1 -g -Ifalso_android -I../build/testes/ndk teste_atualizar.c -o ../build/testes/teste_atualizar -lm -lpthread -Wl,--unresolved-symbols=ignore-all
+../build/testes/teste_atualizar
+fi

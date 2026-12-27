@@ -53,9 +53,11 @@ body:
     attributes:
       label: Logs / Registros
       description: |
-        Optional, but it helps a lot. On the PS5: `/data/nexovr/residente.log`. If you sent NexoVR again after the problem, use `residente_anterior.log`. For PS VR1 games, add `/data/nexovr/vr1/agent.log`.
+        Easiest way: in the app, Settings, Advanced, Report a problem. It sends the logs privately; write the report code here.
+        Or attach them. On the PS5: `/data/nexovr/residente.log`. If you sent NexoVR again after the problem, use `residente_anterior.log`. For PS VR1 games, add `/data/nexovr/vr1/agent.log`.
         This page is public: check the files first, they can show your local network address and the games you opened.
 
-        Opcional, mas ajuda muito. No PS5: `/data/nexovr/residente.log`. Se você enviou o NexoVR de novo depois do problema, use o `residente_anterior.log`. Em jogos de PS VR1, junte o `/data/nexovr/vr1/agent.log`.
+        O jeito mais fácil: no app, Configurações, Avançado, Relatar um problema. Ele manda os registros em particular; escreva aqui o código do relato.
+        Ou anexe os arquivos. No PS5: `/data/nexovr/residente.log`. Se você enviou o NexoVR de novo depois do problema, use o `residente_anterior.log`. Em jogos de PS VR1, junte o `/data/nexovr/vr1/agent.log`.
         Esta página é pública: olhe os arquivos antes, eles podem mostrar o endereço da sua rede local e os jogos que você abriu.
       placeholder: Drag the files here / Arraste os arquivos aqui

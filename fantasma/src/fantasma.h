@@ -33,6 +33,11 @@ extern volatile unsigned fan_frame_us;
  * cabeca conta a partir de onde estava ao centralizar (centro na altura dos olhos, nao no chao); 4 = ignora o
  * pedido do jogo de centralizar; 8 = a cabeca nao sai do centro (so gira). Temporario: prova do Out of Bounds. */
 extern volatile unsigned fan_ao_vivo;
+/* A referencia que o jogo escolheu para as posicoes (sceVrTracker2SetCoordinateSystem): 0 o chao sob a cabeca, 1 os olhos
+ * de quem centralizou (jogos sentados), 2 a sala. So a 1 muda a altura: as posicoes passam a contar a partir dos olhos. */
+extern volatile int fan_coordenadas;
+extern volatile float fan_altura_olhos;                /* a altura da cabeca ao centralizar, do chao, em metros */
+static inline int fan_dos_olhos(void) { return fan_coordenadas == 1 || (fan_ao_vivo & 2); }
 void fan_campo(float k[4]);                            /* o campo de visao dito ao jogo: fora, dentro, cima, baixo */
 #define FAN_FRAME_US ((uint64_t)fan_frame_us)
 #define FAN_ADIANTE_TROCA 3  /* quadros comecados que ainda nao foram para a tela, no maximo (espera ate 40 ms) */
@@ -123,6 +128,16 @@ int fan_sceHmd2ReprojectionBeginFrame(uint64_t frame);
 int fan_sceHmd2ReprojectionGetPredictedDisplayTime(uint64_t frame, uint64_t *time);
 int fan_sceHmd2ReprojectionSetParam(uint32_t buffer, uint64_t frame, const void *param, const void *trace);
 int fan_sceHmd2ReprojectionSetRenderConfig(uint64_t half_rate, uint64_t r0, uint64_t r1);
+fan_size_align fan_sceHmd2ReprojectionQuerySeeThroughBufferSizeAlign(void);
+int fan_sceHmd2ReprojectionGetStatus(void *status);
+/* libSceVrSetupDialog: a janela "ligue o PS VR2" */
+int fan_sceVrSetupDialogInitialize(void);
+int fan_sceVrSetupDialogTerminate(void);
+int fan_sceVrSetupDialogOpen(const void *param);
+int fan_sceVrSetupDialogClose(void);
+int fan_sceVrSetupDialogUpdateStatus(void);
+int fan_sceVrSetupDialogGetStatus(void);
+int fan_sceVrSetupDialogGetResult(int32_t *resultado);
 fan_size_align fan_sceHmd2ReprojectionGetMirroringWorkMemorySizeAlign(void);
 fan_size_align fan_sceHmd2ReprojectionGetMirroringDisplayBufferSizeAlign(void);
 int fan_sceHmd2ReprojectionSetMirroringOption(const void *opt);
@@ -138,6 +153,9 @@ int fan_sceVrTracker2UnregisterDevice(int handle);
 int fan_sceVrTracker2Finalize(void);
 int fan_sceVrTracker2SetCoordinateSystem(int qual);
 int fan_sceVrTracker2GetCoordinateSystem(int *qual);
+int fan_sceVrTracker2LocateCoordinateSystem(int qual, void *pose);
+int fan_sceVrTracker2GetPlayAreaBoundaryGeometry(void *contorno);
+int fan_sceVrTracker2GetPlayAreaOrientedBoundingBox(void *caixa);
 
 /* -- libScePad, so os controles Sense (tipos 3 e 4) ------------------------ */
 int fan_scePadOpen(int user, int type, int index, const void *param);

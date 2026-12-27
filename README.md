@@ -1,4 +1,4 @@
-# NexoVR 1.0.0 (beta)
+# NexoVR 1.0.1 (beta)
 
 <p align="center"><a href="https://lilpez.github.io/NexoVR/"><img src="docs/midia/previa.jpg" alt="NexoVR" width="820"></a></p>
 
@@ -12,7 +12,7 @@ PS VR1 (PS4) games also work in part: that support is **experimental**.
 > **This is a beta.** Games tested on a Quest 2 with a PS5 on 13.60: Horizon Call of the Mountain, No Man's Sky, Beat Saber, Synapse and Paint the Town Red.
 > It can still have bugs and crash the game or the PS5, so save your progress first.
 >
-> Something broke? [Tell us here](https://github.com/Lilpez/NexoVR/issues/new/choose).
+> Something broke? In the app: Settings, Advanced, Report a problem. Or [tell us here](https://github.com/Lilpez/NexoVR/issues/new/choose).
 
 ## What you need
 
@@ -30,11 +30,17 @@ Played by us: Horizon Call of the Mountain, No Man's Sky, Beat Saber, Synapse, P
 
 1. Install `NexoVR.apk` on the Quest (SideQuest, or `adb install NexoVR.apk`). **On a Quest 1, use `NexoVR-Quest1.apk`**: the other one closes when it opens.
 2. **Close every game** on the PS5. If you just closed one, wait 1 minute.
-3. Send `NexoVR-PS5.elf` to the console's payload loader (port 9021).
-4. Wait for "NexoVR 1.0.0 ready" on the TV, then open NexoVR on the Quest.
+3. Open NexoVR on the Quest and choose **Start on PS5**. The app finds the console on your network, or you type its IP.
+   You can also send `NexoVR-PS5.elf` from a PC to the payload loader (port 9021).
+4. Wait for "NexoVR 1.0.1 ready" on the TV.
 5. Pick a game in the library. The left menu button opens the menu; hold it for one second to recenter.
 
-After restarting the console, send `NexoVR-PS5.elf` again. For the cable, accept "USB debugging" inside the Quest.
+After restarting the console, start NexoVR on it again. For the cable, accept "USB debugging" inside the Quest.
+
+## Updates and reports
+
+- **Updates:** the app checks this page when it opens. Choose **Update** in the Connection tab; the Quest asks you to confirm. Coming from 1.0.0, install 1.0.1 by hand over the old one.
+- **Reports:** Settings, Advanced, Report a problem. Only when you press Send, your text, the last game opened and the app and PS5 logs go to the developer's private folder. Network addresses are removed from the logs.
 
 ## Know before you start
 
@@ -70,7 +76,7 @@ NexoVR is made by [LPZ](https://linktr.ee/lpzdev). You can use and change it, bu
 > **Versão beta.** Jogos testados num Quest 2 com PS5 13.60: Horizon Call of the Mountain, No Man's Sky, Beat Saber, Synapse e Paint the Town Red.
 > Ainda pode ter erros e derrubar o jogo ou o PS5, então salve seu progresso antes.
 >
-> Algo deu errado? [Conte aqui](https://github.com/Lilpez/NexoVR/issues/new/choose).
+> Algo deu errado? No app: Configurações, Avançado, Relatar um problema. Ou [conte aqui](https://github.com/Lilpez/NexoVR/issues/new/choose).
 
 Jogue os jogos de PS VR2 num Meta Quest, com um PS5 que rode programas caseiros. Não precisa ter o PS VR2.
 Jogos de PS VR1 (de PS4) também funcionam em parte: esse suporte é **experimental**.
@@ -91,11 +97,17 @@ Jogos que jogamos: Horizon Call of the Mountain, No Man's Sky, Beat Saber, Synap
 
 1. Instale o `NexoVR.apk` no Quest (pelo SideQuest ou `adb install NexoVR.apk`). **No Quest 1, use o `NexoVR-Quest1.apk`**: o outro fecha ao abrir.
 2. **Feche todos os jogos** no PS5. Se acabou de fechar um, espere 1 minuto.
-3. Envie o `NexoVR-PS5.elf` ao carregador de payloads do console (porta 9021).
-4. Espere o aviso "NexoVR 1.0.0 pronto" na TV e abra o NexoVR no Quest.
+3. Abra o NexoVR no Quest e escolha **Ligar no PS5**. O app acha o console na rede, ou você digita o IP.
+   Também dá para enviar o `NexoVR-PS5.elf` pelo PC ao carregador de payloads (porta 9021).
+4. Espere o aviso "NexoVR 1.0.1 pronto" na TV.
 5. Escolha um jogo na biblioteca. O botão de menu do controle esquerdo abre o menu; segure por 1 segundo para centralizar.
 
-Depois de reiniciar o console, envie o `NexoVR-PS5.elf` de novo. Para usar o cabo, aceite a "depuração USB" dentro do Quest.
+Depois de reiniciar o console, ligue o NexoVR nele de novo. Para usar o cabo, aceite a "depuração USB" dentro do Quest.
+
+## Atualizações e relatos
+
+- **Atualizações:** o app confere esta página quando abre. Escolha **Atualizar** na aba Conexão; o Quest pede uma confirmação. Quem tem a 1.0.0 instala a 1.0.1 na mão, por cima.
+- **Relatos:** Configurações, Avançado, Relatar um problema. Só quando você aperta Enviar, o seu texto, o último jogo aberto e os registros do app e do PS5 vão para uma pasta privada do desenvolvedor. Os endereços de rede são tirados dos registros.
 
 ## Antes de começar
 

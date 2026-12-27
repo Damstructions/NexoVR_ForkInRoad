@@ -34,6 +34,14 @@ void biblio_abrir(const char *i) { (void)i; }
 void biblio_pedir_fundo(const char *i) { (void)i; }
 void biblio_testar(void) {}
 void biblio_atualizar_app(void) {}
+int biblio_pedir_registro(void) { return 0; }
+atualizar_t g_atu = {.baixa = -1};
+void atu_enviar(void) {}
+int atu_ip(const char *t) { (void)t; return -1; }
+void atu_baixar(void) {}
+int atu_continuar(void) { return 0; }
+relato_t g_relato;
+void relato_enviar(const char *a) { (void)a; }
 int biblio_no_cabo(void) { return s_cabo_; }
 int rede_no_cabo(void) { return s_cabo_; }
 void video_mandar_kbps(int k) { (void)k; }

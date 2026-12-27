@@ -478,7 +478,7 @@ static int h_sceAudioOut2PortSetAttributes(uint64_t porto, const void *atr, uint
         const struct ao2_atributo *a = atr;
         const void *buf = NULL;
         for (uint32_t k = 0; k < n; k++)
-            if (a[k].id == 0 && a[k].tam == 8 && a[k].valor)
+            if (a[k].id == 0 && a[k].tam >= 8 && a[k].valor)   /* ha jogo que diz o tamanho do som, nao o do endereco */
                 buf = *(const void *const *)a[k].valor;
         r_pthread_mutex_lock(&s_ao_trava);
         int i = 0;
@@ -1403,7 +1403,8 @@ static int h_sceKernelAprWaitCommandBuffer(uint64_t a, uint64_t b, uint64_t c, u
 static const struct { const char *nid, *nome; void *f; void **real; } k_trocas[] = {
     HV(sceHmd2Initialize), F(sceHmd2Terminate), HV(sceHmd2Open), F(sceHmd2Close), HV(sceHmd2GetDeviceInformation),
     F(sceHmd2GetFieldOfViewWithoutHandle), F(sceHmd2GetFieldOfView), HV(sceHmd2SetVibration), HV(sceHmd2GetDeviceInformationByHandle),
-    F(sceVrTracker2SetCoordinateSystem), F(sceVrTracker2GetCoordinateSystem),
+    F(sceVrTracker2SetCoordinateSystem), F(sceVrTracker2GetCoordinateSystem), F(sceVrTracker2LocateCoordinateSystem),
+    F(sceVrTracker2GetPlayAreaBoundaryGeometry), F(sceVrTracker2GetPlayAreaOrientedBoundingBox),
     /* pelo NID: o nome da Sony ainda nao sabemos */
     {"retc+-uRMhk", "olhar (retc+-uRMhk)", (void *)h_olhar, 0}, {"IdI2f+xHIeA", "centralizar (IdI2f+xHIeA)", (void *)h_centralizar, 0},
     {"uv0Ae+jCeWY", "sceHmd2ReprojectionSetAllowPositionalReprojection", (void *)h_posicional, 0},
@@ -1411,6 +1412,9 @@ static const struct { const char *nid, *nome; void *f; void **real; } k_trocas[]
     {"FkQX7rjFomk", "sceHmd2ReprojectionSetTiming", (void *)h_ritmo_vr, 0},
     H(sceSystemServiceGetStatus), H(sceSystemServiceReceiveEvent),
     HV(sceHmd2GazeGetResult), HV(sceHmd2InternalGazeStart), HV(sceHmd2InternalGazeStop),
+    F(sceVrSetupDialogInitialize), F(sceVrSetupDialogTerminate), F(sceVrSetupDialogOpen), F(sceVrSetupDialogClose),
+    F(sceVrSetupDialogUpdateStatus), F(sceVrSetupDialogGetStatus), F(sceVrSetupDialogGetResult),
+    F(sceHmd2ReprojectionQuerySeeThroughBufferSizeAlign), F(sceHmd2ReprojectionGetStatus),
     F(sceHmd2ReprojectionQueryBufferSizeAlign), HV(sceHmd2ReprojectionQueryDisplayBufferSizeAlign),
     HV(sceHmd2ReprojectionInitialize), HV(sceHmd2ReprojectionTerminate), F(sceHmd2ReprojectionEnableVrMode),
     F(sceHmd2ReprojectionDisableVrMode), HV(sceHmd2ReprojectionBeginFrame), HV(sceHmd2ReprojectionGetPredictedDisplayTime),

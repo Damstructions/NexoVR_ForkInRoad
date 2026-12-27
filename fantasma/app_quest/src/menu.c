@@ -5,6 +5,8 @@
  * cima da imagem (conexao instavel, bateria, dicas, medidas), sem trocar de tela.
  * Textos em ingles e portugues. */
 #include "nexo.h"
+#include "atualizar.h"
+#include "relatar.h"
 #include "aparelho.h"
 #include "marca_nome.h"
 
@@ -65,7 +67,13 @@ enum {
     T_BATERIA_C, T_VIDEO, T_CONECTE, T_CABO_B, T_WIFI_B, T_VELOC, T_JOGOS, T_ATIVO, T_NAO_ACHOU, T_POR_OLHO_V,
     T_RESERVA, T_DESCON, T_LIGACAO, T_WIFI_RES, T_SEM_CABO, T_AUTOM, T_MANUAL, T_N_JOGOS, T_1_JOGO, T_PERDIDOS,
     T_VR1_TITULO, T_BIT_NOTA, T_MBPS, T_POR_OLHO, T_L_MENU, T_L_MENU_V, T_L_CENTRO_V, T_L_OPTIONS, T_L_OPTIONS_V,
-    T_NAVEGADOR, T_SEM_NAV, T_TESTE_FEITO, T_TV_SO, T_AJUSTES, T_ABERTO_PS5, N_T
+    T_NAVEGADOR, T_SEM_NAV, T_TESTE_FEITO, T_TV_SO, T_AJUSTES, T_ABERTO_PS5,
+    T_ACHOU5, T_FALTA_LIGAR, T_B_LIGAR, T_B_IP, T_NOVISSIMA, T_TEM_JOGO, T_FECHE1,
+    T_FECHE2, T_B_FECHEI, T_B_NENHUM, T_LIGANDO_EM, T_UM_MIN, T_NAO_ABRA, T_B_CANCELAR, T_ESPERANDO,
+    T_LIGANDO5, T_LIGANDO5B, T_NOVA, T_B_ATU, T_FECHE_ATU, T_BAIXANDO,
+    T_CONFIRME, T_BAIXAR_NAO, T_IP_TIT, T_IP_ONDE, T_B_PROCURAR, T_IP_RUIM, T_IP_NAO, T_LIGOU_NAO, T_LIGOU,
+    T_REL_JOGO, T_REL_NENHUM, T_REL_N1, T_REL_N2, T_REL_ENVIAR, T_REL_INDO, T_REL_FOI,
+    T_REL_COD, T_REL_OK, T_REL_ESPACO, T_REL_VAZIO, T_REL_DICA, N_T
 };
 static const char *const TX[N_T][2] = {   /* ingles, portugues */
     [T_CONEXAO] = {"Connection", "Conexão"},
@@ -153,12 +161,12 @@ static const char *const TX[N_T][2] = {   /* ingles, portugues */
     [T_TROCAR] = {"Switch game", "Trocar de jogo"},
     [T_BAT_BAIXA] = {"Quest battery low", "Bateria do Quest fraca"},
     [T_RELATAR] = {"Report a problem", "Relatar um problema"},
-    [T_RELATAR_OK] = {"Saved: Android/data/com.nexovr.app/files/nexovr-report.txt", "Guardado: Android/data/com.nexovr.app/files/nexovr-report.txt"},
+    [T_RELATAR_OK] = {"Couldn't send it. It was saved on the Quest; try again later.", "Não deu para enviar. Ficou guardado no Quest; tente de novo depois."},
     [T_RELATAR_NAO] = {"Couldn't save the file.", "Não deu para guardar o arquivo."},
     [T_VR1_RECADO] = {"Some PS VR1 games may not open or may close by themselves.", "Alguns jogos de PS VR1 podem não abrir ou fechar sozinhos."},
     [T_TIPO_TODOS] = {"All", "Todos"},
     [T_ATUALIZANDO] = {"Updating. NexoVR closes; open it again in a moment.", "Atualizando. O NexoVR fecha; abra de novo em instantes."},
-    [T_GUARDAR] = {"Save file", "Guardar arquivo"},
+    [T_GUARDAR] = {"Write", "Escrever"},
     [T_DICA1] = {"Menu button: NexoVR menu. Hold it: recenter", "Botão de menu: menu do NexoVR. Segure: recentralizar"},
     [T_DICA2] = {"Both thumbsticks together: Options", "Os dois analógicos juntos: Options"},
     [T_RECENTRADO] = {"Recentered", "Centralizado"},
@@ -203,6 +211,48 @@ static const char *const TX[N_T][2] = {   /* ingles, portugues */
     [T_TV_SO] = {"Close the VR game to see the PS5 screen", "Feche o jogo VR para ver a tela do PS5"},
     [T_AJUSTES] = {"Quick settings", "Ajustes"},
     [T_ABERTO_PS5] = {"Open on the PS5", "Aberto no PS5"},
+    [T_REL_JOGO] = {"Game: %s", "Jogo: %s"},
+    [T_REL_NENHUM] = {"none opened", "nenhum aberto"},
+    [T_REL_N1] = {"The app and PS5 logs go with it,", "O registro do app e do PS5 vai junto,"},
+    [T_REL_N2] = {"without your network addresses.", "sem endereços da sua rede."},
+    [T_REL_ENVIAR] = {"Send", "Enviar"},
+    [T_REL_INDO] = {"Sending", "Enviando"},
+    [T_REL_FOI] = {"Report sent", "Relato enviado"},
+    [T_REL_COD] = {"Thank you. Report code: %s", "Obrigado. Código do relato: %s"},
+    [T_REL_OK] = {"Done", "Pronto"},
+    [T_REL_ESPACO] = {"space", "espaço"},
+    [T_REL_VAZIO] = {"Write what happened first", "Escreva antes o que aconteceu"},
+    [T_REL_DICA] = {"What happened?", "O que aconteceu?"},
+    [T_ACHOU5] = {"PS5 found", "PS5 encontrado"},
+    [T_FALTA_LIGAR] = {"NexoVR is not running on it yet", "Falta ligar o NexoVR nele"},
+    [T_B_LIGAR] = {"Start on PS5", "Ligar no PS5"},
+    [T_B_IP] = {"Enter the IP", "Digitar o IP"},
+    [T_NOVISSIMA] = {"Latest version", "Versão mais nova"},
+    [T_TEM_JOGO] = {"Is a game open on the PS5?", "Tem jogo aberto no PS5?"},
+    [T_FECHE1] = {"Close it before starting NexoVR.", "Feche antes de ligar o NexoVR."},
+    [T_FECHE2] = {"With a game open, the PS5 can crash.", "Com jogo aberto, o PS5 pode travar."},
+    [T_B_FECHEI] = {"I just closed it", "Fechei agora"},
+    [T_B_NENHUM] = {"None open", "Nenhum aberto"},
+    [T_LIGANDO_EM] = {"Starting in %d s", "Ligando em %d s"},
+    [T_UM_MIN] = {"The PS5 needs 1 minute after closing a game", "O PS5 precisa de 1 minuto depois de fechar um jogo"},
+    [T_NAO_ABRA] = {"Don't open any game now", "Não abra nenhum jogo agora"},
+    [T_B_CANCELAR] = {"Cancel", "Cancelar"},
+    [T_ESPERANDO] = {"Waiting", "Esperando"},
+    [T_LIGANDO5] = {"Starting on the PS5", "Ligando no PS5"},
+    [T_LIGANDO5B] = {"The PS5 shows a message when it is ready", "O PS5 mostra um aviso quando estiver pronto"},
+    [T_NOVA] = {"New version", "Versão nova"},
+    [T_B_ATU] = {"Update", "Atualizar"},
+    [T_FECHE_ATU] = {"Close the game to update", "Feche o jogo para atualizar"},
+    [T_BAIXANDO] = {"Downloading %d%%", "Baixando %d%%"},
+    [T_CONFIRME] = {"Confirm the installation", "Confirme a instalação"},
+    [T_BAIXAR_NAO] = {"Couldn't update. Try again, or download it from the NexoVR page.", "Não deu para atualizar. Tente de novo, ou baixe pela página do NexoVR."},
+    [T_IP_TIT] = {"PS5 IP address", "IP do PS5"},
+    [T_IP_ONDE] = {"On the PS5: Settings, Network, Connection status", "No PS5: Configurações, Rede, Status da conexão"},
+    [T_B_PROCURAR] = {"Search", "Procurar"},
+    [T_IP_RUIM] = {"Check the numbers. Example: 192.168.1.20", "Confira os números. Exemplo: 192.168.1.20"},
+    [T_IP_NAO] = {"No answer. Is the PS5 jailbroken, with the payload loader running?", "Não respondeu. O PS5 está desbloqueado, com o receptor de payloads ligado?"},
+    [T_LIGOU_NAO] = {"It didn't start. Check the PS5 and try again.", "Não ligou. Veja o PS5 e tente de novo."},
+    [T_LIGOU] = {"NexoVR is running on the PS5", "NexoVR ligado no PS5"},
 };
 static char s_lingua_quest[8];
 static int pt(void) { return g_aj.lingua == 2 || (g_aj.lingua == 0 && !strncmp(s_lingua_quest, "pt", 2)); }
@@ -342,7 +392,8 @@ void ajuste_cor(float cor[3])
 
 /* -- alvos do laser ------------------------------------------------------------------- */
 enum { A_NADA, A_ABA, A_JOGO, A_PAG, A_SEC, A_OPC, A_BARRA, A_BARRA_AREA, A_ABRIR_BIB, A_LEMB_SIM, A_LEMB_NAO, A_MINI, A_FAV,
-       A_SAIR_ESPERA, A_PEGAR, A_TRAVADA, A_TESTAR, A_ATUALIZAR, A_RELATAR, A_APOIAR, A_VOLUME };
+       A_SAIR_ESPERA, A_PEGAR, A_TRAVADA, A_TESTAR, A_ATUALIZAR, A_RELATAR, A_APOIAR, A_VOLUME,
+       A_LIGAR, A_DIGITAR, A_PERGUNTA, A_CANCELAR, A_NOVA, A_TECLA, A_PROCURAR, A_FECHAR, A_LETRA, A_REL };
 typedef struct { float x, y, w, h; int tipo, a, b; } alvo_t;
 static alvo_t s_alvos[128];
 static int s_nalvos;
@@ -368,11 +419,100 @@ static char s_jogava[16];                /* o jogo que estava na tela quando a i
 static double s_sem_vivo_ms;             /* quando ela parou */
 static int s_queda;                      /* a imagem parou no meio do jogo: 0 nao, 1 esperando, 2 sem contato, +2 demorando */
 static float s_opac;                     /* o painel surge e some devagar */
+static int s_vivo, s_ps5;
 static float s_solta;                    /* 0..1: a capa do jogo crescendo e virando a imagem */
 static double s_mexeu_ms;                /* trocou de pagina: o conteudo entra num clarear curto */
 static struct { int t; double ate; } s_recado;   /* uma frase embaixo do menu, por alguns segundos */
 static void recado(int t) { s_recado.t = t; s_recado.ate = agora_ms() + 5000; }
 static int recado_vivo(void) { return s_recado.t && agora_ms() < s_recado.ate; }
+/* -- ligar o NexoVR no PS5 e atualizar (atualizar.c faz; aqui e quando pode) -------------- */
+static struct {
+    int janela;              /* 1 "tem jogo aberto?", 2 digitar o IP */
+    double envia_ms;         /* hora marcada para enviar ao PS5 (0 = nada marcado) */
+    double limpo_ms;         /* desde quando o PS5 diz que nao ha jogo aberto (0 = ha, ou nao se sabe) */
+    double ligando_ms;       /* enviado: esperando o PS5 ligar para ca */
+    int atualiza;            /* o envio marcado troca uma versao que ja esta rodando */
+    char ip[16];
+} U;
+static void marcar_envio(int atualiza, int espera_ms)
+{
+    U.janela = 0;
+    U.atualiza = atualiza;
+    U.envia_ms = agora_ms() + espera_ms;
+    if (U.envia_ms <= 0) U.envia_ms = 1;
+}
+/* a versao do PS5 e mais velha que a que vem neste app */
+static int ps5_velho(void) { return biblio_ligada() && atu_mais_nova(APP_VERSAO, g_bib.versao_ps5); }
+static int app_velho(void) { return atomic_load(&g_atu.conferiu) && atu_mais_nova(g_atu.nova, APP_VERSAO); }
+static void ligar_quadro(double agora, const char *no_ps5, int menu_aberto)
+{
+    const int bib = biblio_ligada(), jogo = no_ps5[0] != 0;
+    if (!bib || jogo) U.limpo_ms = 0;
+    else if (U.limpo_ms <= 0) U.limpo_ms = agora;
+    atomic_store(&g_atu.procura, menu_aberto && M.aba == 0 && !bib && !s_ps5 && !s_vivo);
+    const int dig = atomic_load(&g_atu.ip_digitado);
+    if (dig >= 2) {
+        atomic_store(&g_atu.ip_digitado, 0);
+        if (dig == 2) U.janela = 0;
+        else recado(T_IP_NAO);
+    }
+    if (bib && !U.atualiza) { U.janela = 0; U.envia_ms = 0; }   /* ele ligou sozinho: nao ha o que enviar */
+    if (U.envia_ms > 0 && U.atualiza && (jogo || !bib)) {
+        U.envia_ms = 0;
+        if (jogo) recado(T_FECHE_ATU);
+    }
+    if (U.envia_ms > 0 && agora >= U.envia_ms) {
+        U.envia_ms = 0;
+        U.ligando_ms = agora;
+        atu_enviar();
+    }
+    if (U.ligando_ms > 0) {
+        const int e = atomic_load(&g_atu.envio);
+        char v[16];
+        pthread_mutex_lock(&g_bib.trava);
+        memcpy(v, g_bib.versao_ps5, 16);
+        pthread_mutex_unlock(&g_bib.trava);
+        const int pronto = e == 2 && bib && !strcmp(v, APP_VERSAO);
+        if (pronto || e == 3 || agora - U.ligando_ms > 45000) {
+            recado(pronto ? T_LIGOU : T_LIGOU_NAO);
+            if (pronto) som_bip(3);
+            else atomic_store(&g_atu.ps5, 0);   /* procura de novo */
+            U.ligando_ms = 0;
+            U.atualiza = 0;
+            if (e != 1) atomic_store(&g_atu.envio, 0);
+        }
+    } else if (atomic_load(&g_atu.envio) >= 2) atomic_store(&g_atu.envio, 0);
+    const int b = atomic_load(&g_atu.baixa);
+    if (b >= 300) {
+        if (b == 300) recado(T_BAIXAR_NAO);
+        atomic_store(&g_atu.baixa, -1);
+    }
+    /* a pessoa pediu para atualizar, o app ja voltou novo: agora o PS5, com o mesmo cuidado */
+    static int continuar = -1;
+    if (continuar < 0) continuar = atu_continuar();
+    if (continuar && bib && !jogo && ps5_velho()) { continuar = 0; marcar_envio(1, atu_falta_ms(agora, U.limpo_ms)); }
+}
+
+/* -- o relato: 1 escrevendo, 2 enviando, 3 enviado -------------------------------------- */
+static struct { int janela, folha, mudou; char texto[RELATO_MAX + 1], jogo[16]; } R;   /* folha: 0 letras, 1 numeros, 2 acentos */
+static const char *const TECLAS[3][3][10] = {
+    {{"q", "w", "e", "r", "t", "y", "u", "i", "o", "p"}, {"a", "s", "d", "f", "g", "h", "j", "k", "l", "ç"},
+     {"z", "x", "c", "v", "b", "n", "m", ",", "."}},
+    {{"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"}, {"-", "/", ":", ";", "(", ")", "+", "%", "\"", "'"},
+     {"?", "!", "=", "*", "#", "@", "_", ",", "."}},
+    {{"á", "é", "í", "ó", "ú", "â", "ê", "ô", "ã", "õ"}, {"à", "ü", "ñ", "ä", "ö", "è", "ì", "ò", "ù", "ç"},
+     {"ï", "ë", "î", "û", "ÿ", "ß", "¿", "¡", "."}},
+};
+static void relato_quadro(const char *no_ps5)
+{
+    if (no_ps5[0]) snprintf(R.jogo, sizeof R.jogo, "%s", no_ps5);   /* o ultimo aberto: se ele caiu, e dele que se fala */
+    if (R.janela != 2) return;
+    const int e = atomic_load(&g_relato.estado);
+    if (e == 2) { R.janela = 3; R.texto[0] = 0; som_bip(3); }
+    else if (e == 3) { R.janela = 1; recado(T_RELATAR_OK); }
+    R.mudou++;
+}
+
 static float s_anim[4];                  /* a barrinha animada do carregando (unidades do desenho) */
 typedef struct {   /* tudo que muda o desenho: se igual ao anterior, nao redesenha */
     int aba, sec, pagina, lembrete, ht, ha, hb, barra, vivo, ps5, bib, n, est, ambiente, pt_, modo, carregando, sem_imagem;
@@ -381,9 +521,12 @@ typedef struct {   /* tudo que muda o desenho: se igual ao anterior, nao redesen
     char aberto[16], abrindo[16], espera[16], ip[96], ip5[48];
     ajustes_t aj;
     int stat[8], hist;
+    int atu[8];
+    int rel[3];
+    char digitos[16];
 } retrato_t;
 static retrato_t s_antes;
-static int s_forcar = 1, s_vivo, s_ps5, s_tem_tela, s_pass_ok;
+static int s_forcar = 1, s_tem_tela, s_pass_ok;
 static int s_teste_antes;
 static char s_ip[96], s_ip5[48];
 static unsigned s_tex, s_tex_hud;
@@ -666,6 +809,195 @@ static void conexao_ao_vivo(const char *id, const char *nome_jogo)
     botao(924, 570, 340, 68, T(T_TROCAR), 0, A_ABRIR_BIB, 0);
 }
 
+/* o botao pequeno no fim de uma linha da lista */
+static void botao_linha(float topo, const char *t, int tipo)
+{
+    const float w = tela_medir(t, 23, 2) + 34;
+    tela_retangulo(1232 - w, topo + 9, w, 48, 10, C_VI);
+    if (hover(tipo, 0, 0)) tela_contorno(1232 - w, topo + 9, w, 48, 10, 2.5f, C_BRANCO);
+    txt_meio(t, 1232 - w / 2, topo + 9, 48, 23, 2, C_BRANCO, 1);
+    alvo(1232 - w, topo + 4, w, 58, tipo, 0, 0);
+}
+/* o andamento da versao nova do app, no fim da linha; 0 = nada em andamento */
+static int texto_baixa(char *o, size_t n)
+{
+    const int b = atomic_load(&g_atu.baixa);
+    if (b < 0 || b >= 300) return 0;
+    if (b == 200) snprintf(o, n, "%s", T(T_CONFIRME));
+    else snprintf(o, n, T(T_BAIXANDO), b);
+    return 1;
+}
+/* "Versao nova": um botao so, para o app e para o PS5. 0 = tudo em dia */
+static int linha_nova(int jogo)
+{
+    const int app = app_velho();
+    if (!app && !ps5_velho()) return 0;
+    char v[40], fim[48] = "";
+    snprintf(v, sizeof v, "NexoVR %s", app ? g_atu.nova : APP_VERSAO);
+    if (!texto_baixa(fim, sizeof fim) && jogo) snprintf(fim, sizeof fim, "%s", T(T_FECHE_ATU));
+    linha_info(88, 1144, 530, 66, 25, T(T_NOVA), v, fim[0] ? fim : NULL, 0);
+    if (!fim[0]) botao_linha(530, T(T_B_ATU), A_NOVA);
+    return 1;
+}
+/* o PS5 esta na rede, mas sem o NexoVR; ou o envio marcado e em andamento */
+static void conexao_ligar(int bib)
+{
+    char l[64];
+    const int espera = U.envia_ms > 0, indo = U.ligando_ms > 0;
+    const double falta = espera ? U.envia_ms - agora_ms() : 0;
+    if (espera) snprintf(l, sizeof l, T(T_LIGANDO_EM), falta > 0 ? (int)(falta / 1000.0 + 0.999) : 0);
+    else snprintf(l, sizeof l, "%s", T(indo ? T_LIGANDO5 : T_ACHOU5));
+    tela_circulo(98, 229, 10, C_VI, 0);
+    txt(l, 126, 203, 42, 2, C_BRANCO, 0);
+    txt(T(espera ? T_UM_MIN : indo ? T_LIGANDO5B : T_FALTA_LIGAR), 88, 272, 25, 1, C_SUAVE, 0);
+    if (espera) {
+        txt(T(T_NAO_ABRA), 88, 312, 25, 1, C_SUAVE, 0);
+        botao(892, 352, 340, 68, T(T_B_CANCELAR), 2, A_CANCELAR, 0);
+        const float f = (float)(1.0 - falta / DESCANSO_MS);
+        tela_retangulo(88, 455, 1144, 4, 2, 0xff333947u);
+        if (f > 0.01f) tela_retangulo(88, 455, 1144 * (f > 1 ? 1 : f), 4, 2, C_VI);
+    } else if (indo) { s_anim[0] = 88; s_anim[1] = 455; s_anim[2] = 1144; s_anim[3] = 4; }
+    else {
+        botao(892, 312, 340, 68, T(T_B_LIGAR), 1, A_LIGAR, 0);
+        botao(892, 394, 340, 68, T(T_B_IP), 2, A_DIGITAR, 0);
+    }
+    linha_info(88, 1144, 530, 66, 25, "PS5", "NexoVR " APP_VERSAO, T(espera || indo ? T_ESPERANDO : T_DESL), 0);
+    const int velho = app_velho();
+    char fim[48] = "";
+    const int baixa = texto_baixa(fim, sizeof fim), oferece = velho && !baixa && !espera && !indo;
+    if (!baixa && atomic_load(&g_atu.conferiu) && !velho) snprintf(fim, sizeof fim, "%s", T(T_NOVISSIMA));
+    snprintf(l, sizeof l, "NexoVR %s", oferece || baixa ? g_atu.nova : APP_VERSAO);
+    linha_info(88, 1144, 596, 66, 25, g_modelo.nome, l, fim[0] ? fim : NULL, 0);
+    if (oferece) botao_linha(596, T(T_B_ATU), A_NOVA);
+    linha_info(88, 1144, 662, 66, 25, T(T_LIGACAO), T(bib && rede_no_cabo() ? T_CABO : T_WIFI), T(T_PRONTO), 1);
+}
+static void nome_do_jogo(const char *id, char *o, size_t n)
+{
+    snprintf(o, n, "%s", id[0] ? id : T(T_REL_NENHUM));
+    pthread_mutex_lock(&g_bib.trava);
+    for (int i = 0; id[0] && i < g_bib.n; i++) if (!strcmp(g_bib.jogos[i].id, id)) snprintf(o, n, "%s", g_bib.jogos[i].nome);
+    pthread_mutex_unlock(&g_bib.trava);
+}
+/* o texto quebrado em linhas de ate larg; mostra as ultimas 3, com o cursor no fim */
+static void texto_quebrado(const char *t, float x, float y, float larg)
+{
+    char l[3][RELATO_MAX * 2 + 2] = {{0}};
+    int k = 0;
+    for (const char *p = t; *p;) {
+        size_t n = strcspn(p, " ");
+        n += p[n] == ' ';
+        char s[sizeof l[0]];
+        snprintf(s, sizeof s, "%s%.*s", l[k % 3], (int)n, p);
+        if (tela_medir(s, 26, 1) <= larg) { memcpy(l[k % 3], s, strlen(s) + 1); p += n; continue; }
+        if (l[k % 3][0]) { l[++k % 3][0] = 0; continue; }
+        do {                                  /* uma palavra maior que a linha: corta entre letras */
+            n--;
+            while (n > 1 && ((unsigned char)p[n] & 0xc0) == 0x80) n--;
+            snprintf(s, sizeof s, "%.*s", (int)n, p);
+        } while (n > 1 && tela_medir(s, 26, 1) > larg);
+        memcpy(l[k % 3], s, strlen(s) + 1);
+        p += n;
+        l[++k % 3][0] = 0;
+    }
+    const int de = k > 2 ? k - 2 : 0;
+    float fim = 0;
+    for (int i = de; i <= k; i++) fim = txt_meio(l[i % 3], x, y + 36 * (float)(i - de), 36, 26, 1, C_BRANCO, 0);
+    tela_retangulo(x + fim + 2, y + 36 * (float)(k - de) + 4, 2, 28, 1, C_VI);
+}
+static void tecla(float x, float y, float w, const char *t, int n)
+{
+    tela_retangulo(x, y, w, 58, 12, hover(A_LETRA, n, 0) ? 0xff3e4556u : C_LINHA);
+    if (t) txt_meio(t, x + w / 2, y, 58, 26, 1, C_BRANCO, 1);
+    else {
+        const float s[10] = {x + 27, y + 29, x + 36, y + 19, x + 58, y + 19, x + 58, y + 39, x + 36, y + 39};
+        tela_poligono(s, 5, C_BRANCO, 2);
+        tela_linha(x + 41, y + 24, x + 51, y + 34, 2, C_BRANCO);
+        tela_linha(x + 51, y + 24, x + 41, y + 34, 2, C_BRANCO);
+    }
+    alvo(x - 4, y - 4, w + 8, 66, A_LETRA, n, 0);
+}
+static void janela_relato(void)
+{
+    char l[180], jogo[128];
+    const int foi = R.janela == 3;
+    const float x = foi ? 330 : 160, y = foi ? 200 : 36, w = foi ? 660 : 1000, h = foi ? 290 : 690;
+    tela_retangulo(0, 0, LW, PH, 28, 0xaa08090cu);
+    tela_retangulo(x, y, w, h, 16, C_PAINEL);
+    tela_contorno(x, y, w, h, 16, 1.5f, C_LINHA);
+    s_nalvos = 0;                       /* so a janela responde; clicar fora nao fecha, para nao perder o texto */
+    alvo(0, 0, LW, PH, A_NADA, 0, 0);
+    if (foi) {
+        txt(T(T_REL_FOI), 378, 240, 34, 2, C_BRANCO, 0);
+        snprintf(l, sizeof l, T(T_REL_COD), g_relato.codigo);
+        txt(l, 378, 304, 24, 1, C_SUAVE, 0);
+        botao(378, 386, 270, 64, T(T_REL_OK), 1, A_REL, 0);
+        return;
+    }
+    nome_do_jogo(R.jogo, jogo, sizeof jogo);
+    snprintf(l, sizeof l, T(T_REL_JOGO), jogo);
+    txt(T(T_RELATAR), 208, 68, 34, 2, C_BRANCO, 0);
+    txt(l, 208, 122, 24, 1, C_SUAVE, 0);
+    tela_retangulo(208, 168, 902, 138, 12, C_BOTAO);
+    tela_contorno(208, 168, 902, 138, 12, 2, C_VI);
+    if (!R.texto[0]) txt_meio(T(T_REL_DICA), 230, 184, 36, 26, 1, C_MUTE, 0);
+    texto_quebrado(R.texto, 230, 184, 856);
+    txt(T(T_REL_N1), 208, 336, 21, 1, C_MUTE, 0);
+    txt(T(T_REL_N2), 208, 364, 21, 1, C_MUTE, 0);
+    if (R.janela == 2) {
+        txt_meio(T(T_REL_INDO), 1110, 334, 64, 26, 1, C_SUAVE, 2);
+        return;
+    }
+    botao(692, 334, 200, 64, T(T_B_CANCELAR), 0, A_REL, 0);
+    botao(910, 334, 200, 64, T(T_REL_ENVIAR), 1, A_REL, 1);
+    for (int j = 0; j < 3; j++)
+        for (int i = 0; i < 10 - (j == 2); i++) tecla(208 + 91 * (float)i, 420 + 66 * (float)j, 83, TECLAS[R.folha][j][i], j * 10 + i);
+    tecla(208 + 91 * 9, 552, 83, NULL, 29);
+    tecla(208, 618, 174, R.folha == 1 ? "abc" : "123", 30);
+    tecla(390, 618, 538, T(T_REL_ESPACO), 31);
+    tecla(936, 618, 174, R.folha == 2 ? "abc" : "á ã ç", 32);
+}
+static void janela_ligar(void)
+{
+    const int ip = U.janela == 2;
+    const float x = 330, w = 660, y = ip ? 150 : 200, h = ip ? 480 : 320;
+    tela_retangulo(0, 0, LW, PH, 28, 0xaa08090cu);
+    tela_retangulo(x, y, w, h, 16, C_PAINEL);
+    tela_contorno(x, y, w, h, 16, 1.5f, C_LINHA);
+    s_nalvos = 0;                       /* com a janela aberta, so ela responde; clicar fora fecha */
+    alvo(0, 0, LW, PH, A_FECHAR, 0, 0);
+    alvo(x, y, w, h, A_NADA, 0, 0);
+    if (!ip) {
+        txt(T(T_TEM_JOGO), 378, 240, 34, 2, C_BRANCO, 0);
+        txt(T(T_FECHE1), 378, 304, 24, 1, C_SUAVE, 0);
+        txt(T(T_FECHE2), 378, 340, 24, 1, C_SUAVE, 0);
+        botao(378, 416, 270, 64, T(T_B_FECHEI), 1, A_PERGUNTA, 0);
+        botao(668, 416, 270, 64, T(T_B_NENHUM), 0, A_PERGUNTA, 1);
+        return;
+    }
+    txt(T(T_IP_TIT), 378, 186, 34, 2, C_BRANCO, 0);
+    txt(T(T_IP_ONDE), 378, 240, 22, 1, C_SUAVE, 0);
+    static const char *const tecla[12] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", ""};
+    for (int i = 0; i < 12; i++) {
+        const float tx = 378 + (float)(i % 3) * 106, ty = 316 + (float)(i / 3) * 70;
+        tela_retangulo(tx, ty, 98, 62, 12, hover(A_TECLA, i, 0) ? 0xff3e4556u : C_LINHA);
+        if (tecla[i][0]) txt_meio(tecla[i], tx + 49, ty, 62, 28, 1, C_BRANCO, 1);
+        else {                          /* apagar: a seta com um x */
+            const float s[10] = {tx + 34, ty + 31, tx + 43, ty + 21, tx + 65, ty + 21, tx + 65, ty + 41, tx + 43, ty + 41};
+            tela_poligono(s, 5, C_BRANCO, 2);
+            tela_linha(tx + 48, ty + 26, tx + 58, ty + 36, 2, C_BRANCO);
+            tela_linha(tx + 58, ty + 26, tx + 48, ty + 36, 2, C_BRANCO);
+        }
+        alvo(tx, ty, 98, 62, A_TECLA, i, 0);
+    }
+    tela_retangulo(716, 316, 226, 62, 10, C_BOTAO);
+    tela_contorno(716, 316, 226, 62, 10, 2, C_VI);
+    const float fim = 732 + txt_meio(U.ip, 732, 316, 62, 26, 1, C_BRANCO, 0);
+    tela_retangulo(fim + 3, 332, 2, 30, 1, C_VI);
+    if (atomic_load(&g_atu.ip_digitado) == 1) txt(T(T_ESPERANDO), 716, 400, 22, 1, C_SUAVE, 0);
+    botao(716, 456, 226, 64, T(T_B_PROCURAR), 1, A_PROCURAR, 0);
+    botao(716, 526, 226, 64, T(T_B_CANCELAR), 0, A_FECHAR, 0);
+}
+
 static void aba_conexao(void)
 {
     pthread_mutex_lock(&g_bib.trava);
@@ -677,6 +1009,7 @@ static void aba_conexao(void)
     if (s_vivo) { conexao_ao_vivo(aberto, nome); return; }
     const int bib = biblio_ligada(), ligado = bib || s_ps5, cabo = rede_no_cabo();
     tela_retangulo(48, 164, 1224, 330, 18, C_BOTAO);
+    if (U.envia_ms > 0 || U.ligando_ms > 0 || (!ligado && atomic_load(&g_atu.ps5))) { conexao_ligar(bib); return; }
     tela_circulo(98, 229, 10, ligado ? C_VERDE : C_MUTE, 0);
     txt(T(ligado ? T_CONECTADO : T_PROCURANDO), 126, 203, 42, 2, C_BRANCO, 0);
     if (!ligado) {
@@ -687,6 +1020,7 @@ static void aba_conexao(void)
         icone_caminho(395, 366, 0, 3, C_VI);
         txt(T(T_WIFI), 424, 352, 27, 2, C_BRANCO, 0);
         txt(T(T_WIFI_B), 380, 390, 21, 1, C_SUAVE, 0);
+        botao(892, 230, 340, 68, T(T_B_IP), 2, A_DIGITAR, 0);
         s_anim[0] = 88; s_anim[1] = 455; s_anim[2] = 1144; s_anim[3] = 4;   /* procurando: a linha anda no shader */
         const int aj[3] = {T_AJ1, T_AJ2, T_AJ3};
         for (int i = 0; i < 3; i++) txt(T(aj[i]), 88, 540 + 38 * (float)i, 21, 0, C_MUTE, 0);
@@ -714,8 +1048,9 @@ static void aba_conexao(void)
     char ps5[40];
     texto_ps5(ps5, sizeof ps5);
     const int novo = g_bib.app_novo > APP_CODIGO && biblio_no_cabo();
-    linha_info(88, 1144, 530, 66, 25, "PS5", ps5, novo ? NULL : T(bib ? T_ATIVO : T_NAO_ACHOU), 0);
-    if (novo) {   /* o PS5 traz uma versao mais nova deste app */
+    const int nova = linha_nova(aberto[0] != 0);   /* a da pagina do projeto vem primeiro; sem ela, a que o PS5 trouxer */
+    if (!nova) linha_info(88, 1144, 530, 66, 25, "PS5", ps5, novo ? NULL : T(bib ? T_ATIVO : T_NAO_ACHOU), 0);
+    if (novo && !nova) {   /* o PS5 traz uma versao mais nova deste app */
         const float w = tela_medir(T(T_ATUALIZAR), 23, 2) + 34;
         tela_retangulo(1232 - w, 539, w, 48, 10, C_VI);
         if (hover(A_ATUALIZAR, 0, 0)) tela_contorno(1232 - w, 539, w, 48, 10, 2.5f, C_BRANCO);
@@ -1255,6 +1590,8 @@ static void desenhar_tudo(void)
     else if (M.aba == 1) aba_biblioteca();
     else aba_config();
     barra();
+    if (U.janela && M.aba == 0) janela_ligar();
+    if (R.janela && M.aba == 2) janela_relato();
     if (recado_vivo()) {
         const float w = tela_medir(T(s_recado.t), 24, 1) + 64;
         tela_retangulo((LW - w) / 2, PH - 84, w, 60, 30, C_BRANCO);
@@ -1271,15 +1608,20 @@ static int s_mao_ativa = 1;
 
 static int relatar_problema(void)
 {
-    char arq[480], c[900];
+    char arq[480], c[1600], jogo[128];
+    nome_do_jogo(R.jogo, jogo, sizeof jogo);
     snprintf(arq, sizeof arq, "%s/nexovr-report.txt", s_pasta);
     snprintf(c, sizeof c,
-             "NexoVR report\napp %s  PS5 %s  headset %s\ngame %s  path %s\nvideo %d x %d %s, %d kbps, quality %d\n"
+             "NexoVR report\n\n%s\n\nlast game %s (%s)\napp %s  PS5 %s  headset %s\ngame %s  path %s\nvideo %d x %d %s, %d kbps, quality %d\n"
              "frames %.0f fps, delay %.0f ms, round trip %.1f ms, decode %.1f ms, GPU %.1f ms\neye %d x %d, battery %d\n\n",
-             APP_VERSAO, g_bib.versao_ps5[0] ? g_bib.versao_ps5 : "-", g_modelo.nome, s_jogo[0] ? s_jogo : "-", rede_no_cabo() ? "usb" : "wifi",
+             R.texto, R.jogo[0] ? R.jogo : "-", jogo, APP_VERSAO, g_bib.versao_ps5[0] ? g_bib.versao_ps5 : "-", g_modelo.nome, s_jogo[0] ? s_jogo : "-", rede_no_cabo() ? "usb" : "wifi",
              video_largura(), video_altura(), video_e_hevc() ? "HEVC" : "H.264", video_kbps(), g_aj.qual, (double)g_stat[0], (double)g_stat[1],
              (double)g_stat[2], (double)g_info.abrir, (double)g_info.gpu, g_info.w, g_info.h, bateria());
-    return diario_gravar(arq, c);
+    if (diario_gravar(arq, c) != 0) return -1;
+    static const char sem[] = "\n===== PS5 not connected: no PS5 log =====\n";
+    if (!biblio_pedir_registro()) diario_anexar((const uint8_t *)sem, sizeof sem - 1);   /* o do PS5 entra no fim do arquivo quando chegar */
+    relato_enviar(arq);
+    return 0;
 }
 
 static void clicar(const alvo_t *a)
@@ -1296,9 +1638,42 @@ static void clicar(const alvo_t *a)
         if (g_bib.aberto[0]) recado(T_TESTE_JOGO);   /* mediria o jogo junto, e o jogo engasgaria */
         else biblio_testar();
         break;
+    case A_LIGAR: U.janela = 1; break;
+    case A_DIGITAR: U.janela = 2; U.ip[0] = 0; break;
+    case A_FECHAR: U.janela = 0; break;
+    case A_PERGUNTA: marcar_envio(0, a->a ? 0 : DESCANSO_MS); break;
+    case A_CANCELAR: U.envia_ms = 0; U.atualiza = 0; break;
+    case A_TECLA: {
+        const size_t k = strlen(U.ip);
+        if (a->a == 11) { if (k) U.ip[k - 1] = 0; }
+        else if (k + 1 < sizeof U.ip) { U.ip[k] = a->a == 9 ? '.' : a->a == 10 ? '0' : (char)('1' + a->a); U.ip[k + 1] = 0; }
+        break;
+    }
+    case A_PROCURAR: if (atu_ip(U.ip) != 0) recado(T_IP_RUIM); break;
+    case A_NOVA:
+        if (g_bib.aberto[0] && biblio_ligada()) recado(T_FECHE_ATU);
+        else if (app_velho()) atu_baixar();   /* primeiro o app; quando ele voltar, o PS5 (ligar_quadro) */
+        else marcar_envio(1, atu_falta_ms(agora_ms(), U.limpo_ms));
+        break;
     case A_ATUALIZAR: biblio_atualizar_app(); recado(T_ATUALIZANDO); break;
     case A_APOIAR: if (tela_abrir_link("https://linktr.ee/lpzdev") != 0) recado(T_SEM_NAV); break;
-    case A_RELATAR: recado(relatar_problema() == 0 ? T_RELATAR_OK : T_RELATAR_NAO); break;
+    case A_RELATAR: R.janela = 1; R.folha = 0; R.mudou++; break;
+    case A_LETRA:
+        R.mudou++;
+        if (a->a < 29) {
+            rel_por(R.texto, TECLAS[R.folha][a->a / 10][a->a % 10]);
+            if (R.folha == 2) R.folha = 0;    /* um acento por vez: volta para as letras */
+        } else if (a->a == 29) rel_apagar(R.texto);
+        else if (a->a == 31) rel_por(R.texto, " ");
+        else R.folha = R.folha == (a->a == 30 ? 1 : 2) ? 0 : a->a == 30 ? 1 : 2;
+        break;
+    case A_REL:
+        R.mudou++;
+        if (!a->a) R.janela = 0;              /* o que foi escrito fica, se a pessoa voltar */
+        else if (rel_vazio(R.texto)) recado(T_REL_VAZIO);
+        else if (relatar_problema() == 0) R.janela = 2;
+        else recado(T_RELATAR_NAO);
+        break;
     case A_JOGO: {
         char id[16] = "";
         int vr1 = 0, ja = 0;
@@ -1870,6 +2245,8 @@ void menu_quadro(const float cab_pos[3], const float cab_q[4], const float mira_
         memcpy(s_jogava, no_ps5, 16);
     }
     s_vivo = vivo;
+    ligar_quadro(agora, no_ps5, antes_aberto);
+    relato_quadro(no_ps5);
     vigiar_conexao(agora);
     historico(agora, vivo);
     if (vivo && s_jogo[0] && M.aba == 0 && M.modo == MODO_CHEIO && atomic_load(&g_menu_aberto)) biblio_pedir_fundo(s_jogo);
@@ -2035,7 +2412,21 @@ void menu_quadro(const float cab_pos[3], const float cab_q[4], const float mira_
         r.stat[6] = video_kbps();
     }
     if (s_vivo && (M.modo == MODO_MINI || M.aba == 0)) r.hist = s_nhist;   /* os numeros mudam uma vez por segundo */
-    if (M.aba == 0) r.stat[7] = g_info.w;
+    r.rel[0] = R.janela;
+    r.rel[1] = R.folha;
+    r.rel[2] = R.mudou;
+    if (M.aba == 0) {
+        r.stat[7] = g_info.w;
+        r.atu[0] = U.janela;
+        r.atu[1] = U.envia_ms > 0 ? 1 + (int)((U.envia_ms - agora) / 1000.0 + 0.999) : 0;
+        r.atu[2] = U.ligando_ms > 0;
+        r.atu[3] = (int)atomic_load(&g_atu.ps5);
+        r.atu[4] = atomic_load(&g_atu.baixa);
+        r.atu[5] = atomic_load(&g_atu.conferiu);
+        r.atu[6] = atomic_load(&g_atu.ip_digitado);
+        r.atu[7] = ps5_velho();
+        memcpy(r.digitos, U.ip, sizeof r.digitos);
+    }
     if (s_forcar || memcmp(&r, &s_antes, sizeof r)) {
         s_antes = r;
         s_forcar = 0;

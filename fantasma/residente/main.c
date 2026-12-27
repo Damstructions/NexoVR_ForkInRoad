@@ -40,7 +40,7 @@
 
 #define PASTA "/data/nexovr"
 #define PASTA_ANTIGA "/data/fantasma"        /* o nome antigo: vira PASTA na primeira vez */
-#define NEXO_VERSAO "1.0.0"
+#include "versao.h"
 #define PORTA_ACHAR 47363                    /* UDP: o app do Quest se anuncia na rede */
 #define SAIR  PASTA "/residente.sair"
 #define FOTO  PASTA "/residente.foto"         /* criar este arquivo pede um raio-X */
@@ -380,7 +380,7 @@ static int passada(pid_t pid, int contar)
             continue;
         if (s_opcoes & MOD_OP_SEM_VR) {
             const char *n = t ? car_na_copia(&s_m, t->nome) : "sceHmd2";
-            if (strstr(n, "Hmd2") || strstr(n, "VrTracker2") || strstr(n, "VrController") || strstr(n, "Sysmodule"))
+            if (strstr(n, "Hmd2") || strstr(n, "VrTracker2") || strstr(n, "VrController") || strstr(n, "VrSetup") || strstr(n, "Sysmodule"))
                 continue;
         }
         if (s_opcoes & MOD_OP_SEM_SOM && t && strstr(car_na_copia(&s_m, t->nome), "sceAudioOut"))
@@ -1048,6 +1048,9 @@ static void espiar(pid_t pid)
         fclose(f);
 }
 
+/* Alguns jogos cuidam do proprio erro e seguem (FNAF: Help Wanted, Walking Dead): o aviso na TV espera o jogo fechar. */
+#define QUEDA_RECENTE 60000
+static uint64_t s_quebrou_ms;
 /* O jogo quebrou e o modulo segura a linha (ate 4 s) para anotarmos onde foi. So le: sem ptrace. */
 static void queda(pid_t pid, const mod_cabecalho *c)
 {
@@ -1087,7 +1090,7 @@ static void queda(pid_t pid, const mod_cabecalho *c)
         soltar(&s_f.l[i]);
     const uint32_t dois = 2;
     escrever(pid, c->conversa + offsetof(mod_conversa, queda), &dois, 4);
-    aviso(FALA("NexoVR: the game crashed. Open it again", "NexoVR: o jogo fechou com erro. Abra de novo"));
+    s_quebrou_ms = agora_ms();
 }
 
 /* As bordas pretas do Unreal (mascara.h). Procura um pedaco por vez, para nao atrasar a conversa com o modulo, e
@@ -1164,6 +1167,7 @@ static void servir(pid_t pid, intptr_t proc)
 {
     const mod_cabecalho *c = (const mod_cabecalho *)(s_m.copia + s_m.cabecalho);
     uint64_t lido = 0;
+    s_quebrou_ms = 0;
     for (unsigned i = 0;; i++) {
         if (kill(pid, 0) != 0 || kernel_get_proc(pid) != proc)
             break;
@@ -1219,6 +1223,8 @@ static void servir(pid_t pid, intptr_t proc)
         usleep(5000);
     }
     diga("o jogo fechou");
+    if (s_quebrou_ms && agora_ms() - s_quebrou_ms < QUEDA_RECENTE)
+        aviso(FALA("NexoVR: the game crashed. Open it again", "NexoVR: o jogo fechou com erro. Abra de novo"));
     unlink(DENTRO);
 }
 

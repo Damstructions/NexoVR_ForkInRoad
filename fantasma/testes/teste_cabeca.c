@@ -168,6 +168,33 @@ int main(int argc, char **argv)
         for (int i = 0; i < 2; i++) CHECK(fan_sceVrTracker2GetResult(gg, rr) == 0);
         memcpy(&conta, rr + 8, 4);
         CHECK(conta == p.centro);
+        /* jogo sentado: a altura conta a partir dos olhos ao centralizar, para a cabeca, as maos e a volta ao Quest */
+        const float sobe[3] = {1.5f, 1.5f, -2.0f};
+        float y; int qual = 0; float onde[16];
+        CHECK(fan_sceVrTracker2GetCoordinateSystem(&qual) == 0 && qual == 2);
+        CHECK(fan_sceVrTracker2SetCoordinateSystem(3) != 0 && fan_sceVrTracker2SetCoordinateSystem(1) == 0);
+        CHECK(fan_sceVrTracker2GetResult(gg, rr) == 0); memcpy(&y, rr + 0x64, 4); CHECK(fabsf(y) < 1e-4f);
+        memcpy(&y, rr + 0xa4, 4); CHECK(fabsf(y) < 1e-4f);
+        CHECK(fan_sceVrTracker2LocateCoordinateSystem(0, onde) == 0 && fabsf(onde[1] + 1.3f) < 1e-4f && onde[7] == 1);
+        CHECK(fan_sceVrTracker2LocateCoordinateSystem(1, onde) == 0 && onde[1] == 0);
+        montar(b, 900, 8, 900000, 0); memcpy(b + 14, &(uint16_t){1180}, 2); memcpy(b + 24, sobe, 12); memset(b + 52, 0, 24); now += 1000;
+        CHECK(cab_pacote(b, 80, now, r) == 1);
+        fan_pose_at(now, &p); CHECK(fabsf(p.pos[1] - 0.2f) < 1e-4f);          /* levantou 20 cm */
+        float vp[3] = {0, p.pos[1], 0}, vq[4] = {0, 0, 0, 1};
+        cab_volta(vp, vq); CHECK(fabsf(vp[1] - 1.5f) < 1e-4f);
+        uint8_t m[80] = {0}; fan_controle mao;
+        const uint32_t sm = 1, ses = 8; const uint16_t bits = 7; const uint64_t rel = 900000;
+        const float f[13] = {1.5f, 1.0f, -2.0f, 0, 0, 0, 1};
+        memcpy(m, "FANC", 4); memcpy(m + 4, &sm, 4); memcpy(m + 8, &ses, 4); memcpy(m + 12, &bits, 2); memcpy(m + 16, &rel, 8); memcpy(m + 24, f, sizeof f);
+        CHECK(cab_controle(m, 80, now) == 1); fan_controle_at(1, now, &mao); CHECK(mao.rastreado && fabsf(mao.pos[1] + 0.3f) < 1e-4f);
+        CHECK(fan_sceVrTracker2SetCoordinateSystem(2) == 0);                    /* de volta ao chao */
+        fan_pose_at(now, &p); CHECK(fabsf(p.pos[1] - 1.5f) < 1e-4f);
+        fan_controle_at(1, now, &mao); CHECK(fabsf(mao.pos[1] - 1.0f) < 1e-4f);
+        uint32_t ini_t[18] = {0x48};
+        CHECK(fan_sceVrTracker2Initialize(ini_t) == 0 && fan_coordenadas == 2);
+        ini_t[13] = 1; CHECK(fan_sceVrTracker2Initialize(ini_t) == 0 && fan_coordenadas == 1);
+        fan_coordenadas = 2;
+        CHECK(fan_sceVrTracker2GetPlayAreaBoundaryGeometry(rr) == (int)0x8A740021 && fan_sceVrTracker2GetPlayAreaOrientedBoundingBox(rr) == (int)0x8A740021);
     }
     printf("%s: pior erro de previsao %.2f graus e %.1f mm, com 100 graus/s, 30 ms adiante e 2%% de perda\n", fails ? "FALHOU" : "OK", pior, pior_x * 1000);
     return fails != 0;

@@ -52,6 +52,7 @@ static int pedir(const char *tag)
     return ok;
 }
 void biblio_fechar_jogo(void) { if (pedir("NXFE")) LOGI("biblioteca: pedi para fechar o jogo"); }
+int biblio_pedir_registro(void) { return pedir("NXRL"); }
 void biblio_atualizar_app(void) { if (pedir("NXAT")) LOGI("app: pedi a versao nova ao PS5"); }
 
 /* o teste de conexao: o PS5 manda o mais rapido que consegue por 5 s; aqui contamos, e guardamos o maior silencio */
@@ -117,6 +118,11 @@ static void mensagem(const char *tag, const uint8_t *d, uint32_t n)
 {
     if (!memcmp(tag, "NXFD", 4)) {
         if (n >= 16) fundo_chegou(d, n);
+        return;
+    }
+    if (!memcmp(tag, "NXRL", 4)) {
+        diario_anexar(d, n);
+        LOGI("relatorio: chegou o registro do PS5, %u bytes", n);
         return;
     }
     pthread_mutex_lock(&g_bib.trava);

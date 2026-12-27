@@ -114,6 +114,23 @@ int main(void)
     CHECK(fan_sceHmd2ReprojectionDisableVrMode() == 0 && fan_sceVideoOutClose(vh) == 0);
     fan_get_stats(&st);
     CHECK(st.last_buffer == -1 && !st.vo_open);
+    {   /* a janela "ligue o PS VR2": abre e ja termina com tudo certo */
+        int32_t r = 9;
+        CHECK(fan_sceVrSetupDialogOpen(&r) == (int)0x8A7C0001 && fan_sceVrSetupDialogGetStatus() == 0);
+        CHECK(fan_sceVrSetupDialogTerminate() == (int)0x8A7C0001);
+        CHECK(fan_sceVrSetupDialogInitialize() == 0 && fan_sceVrSetupDialogInitialize() == (int)0x8A7C0002);
+        CHECK(fan_sceVrSetupDialogUpdateStatus() == 1 && fan_sceVrSetupDialogOpen(NULL) == (int)0x8A7C0003);
+        CHECK(fan_sceVrSetupDialogGetResult(&r) == (int)0x8A7C0005 && r == 1);
+        for (int k = 0; k < 2; k++) {
+            CHECK(fan_sceVrSetupDialogOpen(&r) == 0 && fan_sceVrSetupDialogUpdateStatus() == 3);
+            CHECK(fan_sceVrSetupDialogGetResult(&r) == 0 && r == 0);
+        }
+        CHECK(fan_sceVrSetupDialogClose() == 0 && fan_sceVrSetupDialogTerminate() == 0 && fan_sceVrSetupDialogGetStatus() == 0);
+        uint8_t es[0x70];
+        memset(es, 0xaa, sizeof es);
+        CHECK(fan_sceHmd2ReprojectionGetStatus(es) == 0 && es[0] == 0 && es[0x67] == 0 && es[0x68] == 0xaa);
+        CHECK(fan_sceHmd2ReprojectionGetStatus(NULL) != 0 && fan_sceHmd2ReprojectionQuerySeeThroughBufferSizeAlign().size == 0x1106000);
+    }
     printf("%s: 36000 quadros, giro %.1f a %.1f graus, esperas de fila %d, %d linhas de log\n",
            fails ? "FALHOU" : "OK", ymin, ymax, full, logs);
     return fails != 0;
