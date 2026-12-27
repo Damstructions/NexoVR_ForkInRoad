@@ -43,8 +43,8 @@ function quadro(t) {
   const W = svg.clientWidth, A = svg.clientHeight, rolou = scrollY, p = calmo ? 0 : Math.min(1, Math.max(0, rolou / (chegada.offsetHeight - A)));
   topo.classList.toggle('solto', p > .3);
   if (rolou < chegada.offsetHeight) {
-    const pe = W < 820, w = pe ? Math.min(W * .8, 420) : Math.min(W * .4, A * .76), abre = entre(p, .08, .8);
-    const x0 = pe ? W / 2 : W * .73, y0 = pe ? A * .3 : A * .44, cx = x0 + (W / 2 - x0) * abre, cy = y0 + (A / 2 - y0) * abre;
+    const pe = W < 820 && W < A * 1.6, w = pe ? Math.min(W * .8, 420, A * .42) : Math.min(W * .4, A * .76), abre = entre(p, .08, .8);
+    const x0 = pe ? W / 2 : W * .73, y0 = Math.max(A * (pe ? .3 : .44), topo.offsetHeight + w * .31 + 10), cx = x0 + (W / 2 - x0) * abre, cy = y0 + (A / 2 - y0) * abre;
     if (!calmo && t > proxima) { piscou = t; proxima = t + 3200 + Math.random() * 3000; }
     const k = (t - piscou) / 190; pisca = piscou && k < 1 ? Math.abs(1 - 2 * k) : 1;
     olhar = olhar.map((v, i) => v + (alvo[i] - v) * .12);

@@ -75,4 +75,5 @@ footer{display:flex;flex-wrap:wrap;align-items:center;gap:24px 40px;padding:52px
  .cena{display:none}.apoio{gap:0}.apoio>div{padding-bottom:44px}.apoio .botao{flex:1;min-width:130px}.espia{max-width:340px;margin:auto}
  .siga{margin-left:0;width:100%;gap:8px}.siga a{flex:1;justify-content:center;padding:0 8px}
 }
+@media(max-width:940px) and (max-height:500px){.frase{max-width:46vw;bottom:18px}.frase h1{font-size:30px}.frase p{margin:10px 0 14px;font-size:16px}.frase small{margin-top:8px}.frase .botao{min-height:46px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.chegada{height:100vh}*{transition:none!important}}
