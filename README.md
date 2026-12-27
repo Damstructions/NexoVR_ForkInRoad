@@ -1,8 +1,8 @@
 # NexoVR 1.0.1 (beta)
 
-<p align="center"><a href="https://lilpez.github.io/NexoVR/"><img src="docs/midia/previa.jpg" alt="NexoVR" width="820"></a></p>
+<p align="center"><a href="https://nexovr.app/"><img src="docs/midia/previa.jpg" alt="NexoVR" width="820"></a></p>
 
-**[Website](https://lilpez.github.io/NexoVR/)** · **[Download](https://github.com/Lilpez/NexoVR/releases/latest)** · [X](https://x.com/lpzdev) · [Discord](https://discord.gg/FUQRkbt2ht) · Support: [Ko-fi](https://ko-fi.com/lpzdev) / [Pix](https://livepix.gg/lpzdev)
+**[Website](https://nexovr.app/)** · **[Download](https://github.com/Lilpez/NexoVR/releases/latest)** · [X](https://x.com/lpzdev) · [Discord](https://discord.gg/FUQRkbt2ht) · Support: [Ko-fi](https://ko-fi.com/lpzdev) / [Pix](https://livepix.gg/lpzdev)
 
 Play native PS VR2 games on a Meta Quest, from a PS5 that can run homebrew. No PS VR2 headset needed.
 PS VR1 (PS4) games also work in part: that support is **experimental**.
