@@ -172,3 +172,4 @@ dl{margin:52px 0 0}dl div{display:grid;grid-template-columns:130px 1fr;padding:1
 @media(min-width:1001px) and (max-width:1240px){header{gap:16px}.logo{height:32px}.abas{gap:18px}.abas a{font-size:16px}.redes a{width:36px}.lingua button{min-width:32px;padding:0 4px}}
 @media(min-width:801px) and (max-width:1000px){header{gap:8px}.logo{height:29px}.beta{margin-left:6px;font-size:11px}.abas{gap:14px;margin-left:4px}.redes a{width:32px}.lingua button{min-width:28px;padding:0 2px}}
 @media(min-width:821px) and (max-width:900px){.abas{gap:11px}.abas a{font-size:15px}}
+.frase p{text-wrap:balance}
