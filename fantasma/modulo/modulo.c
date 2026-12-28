@@ -8,7 +8,9 @@
 #include "avisos.h"
 #include "abertura.h"
 #ifdef FAN_MEDIR_CODIFICADOR
+#define OFERTA_SO_NUMEROS
 #include "chip.h"
+#include "oferta.h"
 #endif
 #include "../build/modulo/nids.h"
 
@@ -76,6 +78,10 @@ static void quebrou(int sinal, const uint64_t *info, const uint64_t *ctx)
     for (size_t i = 0; i < NSINAIS; i++)                                  /* a mesma instrucao quebra de novo, agora sem nos */
         if (k_sinais[i] == sinal)
             r_sigaction(sinal, &s_antiga[i], NULL);
+    if (sinal == 5) {                                                     /* parada de aviso: o jogo costuma seguir; a queda de verdade ainda pode vir */
+        __atomic_store_n(&g_conversa.queda, 0, __ATOMIC_RELEASE);
+        __atomic_store_n(&g_conversa.queda_sinal, 0, __ATOMIC_RELEASE);
+    }
 }
 static void vigiar_queda(void)
 {
@@ -179,9 +185,17 @@ static int h_sceHmd2GetDeviceInformationByHandle(int h, void *o)
 {
     return h == FAN_HMD_HANDLE ? h_sceHmd2GetDeviceInformation(o) : fan_sceHmd2GetDeviceInformationByHandle(h, o);
 }
+#ifdef FAN_MEDIR_CODIFICADOR
+static size_t s_tela_nossa, s_tela_extra;   /* da memoria de tela: a parte do chip e a das nossas imagens */
+static int s_espelho_pedido;
+#endif
 static int h_sceHmd2ReprojectionEnableMirroring(const void *p)
 {
     fan_sceHmd2ReprojectionEnableMirroring(p);
+#ifdef FAN_MEDIR_CODIFICADOR
+    if (p && s_espelho_pedido)       /* {area de trabalho, imagens da TV} */
+        esp_oferecer(OF_DO_ESPELHO, ((void *const *)p)[1], OF_ESPELHO);
+#endif
     return 0;                        /* dizemos sim: quem desenha a TV e o espelho.c */
 }
 static int h_sceHmd2ReprojectionSetRenderConfig(uint64_t a, uint64_t b, uint64_t c)
@@ -302,24 +316,59 @@ static fan_size_align h_sceHmd2ReprojectionQueryDisplayBufferSizeAlign(void)
 {
     fan_size_align r = fan_sceHmd2ReprojectionQueryDisplayBufferSizeAlign();
     r.size = chip_quanto_pedir();
+    s_tela_nossa = s_tela_extra = 0;
+    /* Um jogo sem espelho da TV (nao ha outra memoria dele para as nossas imagens) e o sistema quase sem nada: pede junto. */
+    if (!__atomic_load_n(&g_conversa.tem_espelho, __ATOMIC_ACQUIRE) && esp_apertado(100)) {
+        chip_aperto();
+        s_tela_nossa = OF_64K(r.size);
+        s_tela_extra = OF_TELA;
+        r.size = s_tela_nossa + s_tela_extra;
+    }
     return r;
+}
+/* O tamanho que o PS VR2 pede (o jogo conta com ele). Com 64 KiB, como era, um jogo que confia nesse tamanho escreveria
+ * por cima da propria memoria. */
+static fan_size_align h_sceHmd2ReprojectionGetMirroringDisplayBufferSizeAlign(void)
+{
+    s_espelho_pedido = 1;
+    if (esp_apertado(512))
+        esp_aguardar_oferta();
+    return (fan_size_align){OF_ESPELHO, 0x10000};
+}
+static int h_sceHmd2ReprojectionDisableMirroring(void)
+{
+    esp_devolver_memoria(OF_DO_ESPELHO);
+    return fan_sceHmd2ReprojectionDisableMirroring();
+}
+static int h_sceHmd2ReprojectionDisableVrMode(void)
+{
+    const int rc = fan_sceHmd2ReprojectionDisableVrMode();
+    esp_devolver_memoria(OF_DO_ESPELHO);
+    return rc;
 }
 static int h_sceHmd2ReprojectionInitialize(void *p, const void *r)
 {
     const int rc = fan_sceHmd2ReprojectionInitialize(p, r);
     chip_jogo_ligou(p);
+    if (p && s_tela_extra && ((void **)p)[1])
+        esp_oferecer(OF_DA_TELA, ((uint8_t **)p)[1] + s_tela_nossa, s_tela_extra);
     refazer();                       /* as bibliotecas do chip acabaram de chegar: o residente liga as funcoes */
     return rc;
 }
 static int h_sceHmd2ReprojectionTerminate(void)
 {
     chip_jogo_desligou();
+    esp_devolver_memoria(OF_DO_ESPELHO);
+    esp_devolver_memoria(OF_DA_TELA);
     return fan_sceHmd2ReprojectionTerminate();
 }
 #else
 #define h_sceHmd2ReprojectionQueryDisplayBufferSizeAlign fan_sceHmd2ReprojectionQueryDisplayBufferSizeAlign
 #define h_sceHmd2ReprojectionInitialize fan_sceHmd2ReprojectionInitialize
 #define h_sceHmd2ReprojectionTerminate fan_sceHmd2ReprojectionTerminate
+#define h_sceHmd2ReprojectionGetMirroringDisplayBufferSizeAlign fan_sceHmd2ReprojectionGetMirroringDisplayBufferSizeAlign
+#define h_sceHmd2ReprojectionDisableMirroring fan_sceHmd2ReprojectionDisableMirroring
+#define h_sceHmd2ReprojectionDisableVrMode fan_sceHmd2ReprojectionDisableVrMode
 #endif
 /* sceHmd2ReprojectionSetAllowPositionalReprojection: quem corrige a imagem e o Quest; so dizer sim */
 static int h_posicional(void) { return 0; }
@@ -424,7 +473,7 @@ COMUM(scePadVrControllerGetTriggerEffectState)
  * lado pela ordem em que aparecem: o primeiro e o esquerdo. O log a cada 5 s mostra cada porto. */
 struct ao2_atributo { uint32_t id; int32_t reservado; const void *valor; uint64_t tam; };
 #define AO_PORTOS 12
-static struct { uint64_t porto; int lado, s16; uint32_t vezes, bufs; float pico, fase[4]; } s_ao[AO_PORTOS];
+static struct { uint64_t porto; int lado, s16, listado; uint32_t vezes, bufs; float pico, fase[4]; } s_ao[AO_PORTOS];
 static int s_ao_n, s_ao_vib;
 static pthread_mutex_t s_ao_trava = PTHREAD_MUTEX_INITIALIZER;
 
@@ -520,9 +569,8 @@ static int h_sceAudioOut2PortSetAttributes(uint64_t porto, const void *atr, uint
                              (double)f[5], (double)f[6], (double)f[7], (double)f[8], (double)f[9], (double)f[10], (double)f[11]);
             }
         }
-        if (i < AO_PORTOS && s_ao[i].lado >= 0) {
-            static int listas;
-            if (listas++ < 1)
+        if (i < AO_PORTOS && !s_ao[i].listado) {
+            s_ao[i].listado = 1;
                 for (uint32_t k = 0; k < n; k++)
                     fan_host_log("som: porto 0x%llx atributo %u tamanho %llu valor %llx", (unsigned long long)porto, a[k].id, (unsigned long long)a[k].tam,
                                  a[k].valor && a[k].tam <= 8 && a[k].tam ? (unsigned long long)*(const uint64_t *)a[k].valor
@@ -565,8 +613,12 @@ static int h_sceAudioOut2PortCreate(uint64_t a, uint64_t b, uint64_t c, uint64_t
     const int rc = r_sceAudioOut2PortCreate(a, b, c, d, e, f);
     static int ditos;
     if (ditos++ < 16)
-        fan_host_log("som: PortCreate 0x%llx 0x%llx 0x%llx -> 0x%x", (unsigned long long)a, (unsigned long long)b,
-                     (unsigned long long)c, rc);
+    {
+        uint32_t f4[4] = {0};               /* o comeco da ficha: que tipo de saida o jogo pediu */
+        if (b > 0x10000 && b < 0x800000000000ull) memcpy(f4, (const void *)b, sizeof f4);
+        fan_host_log("som: PortCreate 0x%llx 0x%llx 0x%llx -> 0x%x, ficha %x %x %x %x", (unsigned long long)a, (unsigned long long)b,
+                     (unsigned long long)c, rc, f4[0], f4[1], f4[2], f4[3]);
+    }
     return rc;
 }
 static int h_sceAudioOutOpen(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f)
@@ -1007,7 +1059,7 @@ static int h_sceVideoOutGetFlipStatus(int h, void *o)
     fan_quadro q;
     fan_get_stats(&st);
     fan_ultimo_quadro(&q);
-    uint64_t r[9] = {st.submitted, fan_host_now_us(), __builtin_ia32_rdtsc(), q.quadro, 0, 0, 0, 0, 0};
+    uint64_t r[9] = {st.submitted, fan_host_now_us(), __builtin_ia32_rdtsc(), (uint64_t)q.arg, 0, 0, 0, 0, 0};
     r[7] = (uint32_t)st.last_buffer;                  /* 0x38: a imagem na tela */
     r[8] = marca_da_troca(st.submitted);              /* 0x40: a hora da troca */
     memcpy(o, r, sizeof r);
@@ -1331,6 +1383,8 @@ static int h_sceKernelLoadStartModule(const char *c, size_t n, const void *a, ui
         if (*p == '/')
             nome = p + 1;
     fan_host_log("modulo: o jogo carregou %s -> 0x%x", nome, h);
+    if ((uint32_t)h == 0x80020002u && !strcmp(nome, "Il2CppUserAssemblies.prx"))   /* o codigo do jogo (Unity): sem ele o jogo sempre fecha */
+        fan_host_log("falta no jogo: %s", nome);
     refazer();
     if (h < 0 && (!strncmp(nome, "libSceHmd2", 10) || !strncmp(nome, "libSceVrTracker2", 16))) {
         if (r)
@@ -1417,10 +1471,10 @@ static const struct { const char *nid, *nome; void *f; void **real; } k_trocas[]
     F(sceHmd2ReprojectionQuerySeeThroughBufferSizeAlign), F(sceHmd2ReprojectionGetStatus),
     F(sceHmd2ReprojectionQueryBufferSizeAlign), HV(sceHmd2ReprojectionQueryDisplayBufferSizeAlign),
     HV(sceHmd2ReprojectionInitialize), HV(sceHmd2ReprojectionTerminate), F(sceHmd2ReprojectionEnableVrMode),
-    F(sceHmd2ReprojectionDisableVrMode), HV(sceHmd2ReprojectionBeginFrame), HV(sceHmd2ReprojectionGetPredictedDisplayTime),
+    HV(sceHmd2ReprojectionDisableVrMode), HV(sceHmd2ReprojectionBeginFrame), HV(sceHmd2ReprojectionGetPredictedDisplayTime),
     HV(sceHmd2ReprojectionSetParam), HV(sceHmd2ReprojectionSetRenderConfig),
-    F(sceHmd2ReprojectionGetMirroringWorkMemorySizeAlign), F(sceHmd2ReprojectionGetMirroringDisplayBufferSizeAlign),
-    F(sceHmd2ReprojectionSetMirroringOption), HV(sceHmd2ReprojectionEnableMirroring), F(sceHmd2ReprojectionDisableMirroring),
+    F(sceHmd2ReprojectionGetMirroringWorkMemorySizeAlign), HV(sceHmd2ReprojectionGetMirroringDisplayBufferSizeAlign),
+    F(sceHmd2ReprojectionSetMirroringOption), HV(sceHmd2ReprojectionEnableMirroring), HV(sceHmd2ReprojectionDisableMirroring),
     F(sceVrTracker2QueryMemory), F(sceVrTracker2Initialize), F(sceVrTracker2RegisterDevice), HV(sceVrTracker2GetResult),
     F(sceVrTracker2UnregisterDevice), F(sceVrTracker2Finalize),
     H(scePadReadState), H(scePadRead), H(scePadReadStateExt), H(scePadReadExt),

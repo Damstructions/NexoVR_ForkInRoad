@@ -66,7 +66,8 @@ void fan_get_stats(fan_stats *out);
 /* O que o app disse do ultimo quadro que enviou (ReprojectionSetParam): de onde
  * a imagem foi desenhada. E o que quem mostra precisa para acertar o giro. */
 typedef struct {
-    uint64_t quadro;
+    uint64_t quadro;                 /* o numero do BeginFrame */
+    int64_t arg;                     /* o numero que o jogo deu a esta troca (SetParam e flip): livre, nem sempre o do quadro */
     int imagem;                      /* -1 = nenhum quadro ainda */
     float tan[2][4];                 /* por olho: esquerda, direita, cima, baixo */
     float pos[3], quat[4];           /* a cabeca, x,y,z,w */

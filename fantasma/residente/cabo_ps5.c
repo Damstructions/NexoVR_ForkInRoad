@@ -5,6 +5,7 @@
  * X-F1REBALL-X (GPL-3.0). So toca em aparelhos da Meta (2833); dos outros le apenas a ficha, uma vez.
  * /data/nexovr/sem_cabo desliga tudo isto. */
 #include "cabo.h"
+#include "cabo_pausa.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -15,6 +16,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <dev/usb/usb.h>
@@ -194,15 +196,26 @@ static int tentar(const char *no, const cabo_chave *k)
     return r;
 }
 
+static uint64_t relogio(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000;
+}
 #define NOS 32
 static void *vigiar(void *x)
 {
     (void)x;
     static cabo_chave k;
     static char visto[NOS][24];
+    static cabo_pausa pausa;
+    uint64_t volta = 0;
     int tem_chave = 0;
     for (;; sleep(2)) {
         struct stat st;
+        if (volta && relogio() < volta)
+            continue;
+        volta = 0;
         if (stat("/data/nexovr/sem_cabo", &st) == 0)
             continue;
         char agora[NOS][24];
@@ -243,7 +256,19 @@ static void *vigiar(void *x)
             }
             char no[40];
             snprintf(no, sizeof no, "/dev/%s", agora[j]);
+            const unsigned antes = cabo_vezes();
+            const uint64_t comecou = relogio();
             const int r = tentar(no, &k);
+            if (cabo_vezes() != antes) {             /* chegou a ligar e caiu */
+                const uint64_t agora_c = relogio();
+                const uint32_t espera = pausa_caiu(&pausa, agora_c, agora_c - comecou);
+                if (espera) {
+                    volta = agora_c + espera;
+                    cabo_diga("cabo: caiu %d vezes seguidas; fico no Wi-Fi por %u s", PAUSA_QUEDAS, espera / 1000);
+                    cabo_aviso(FALA("NexoVR: the cable keeps dropping. Using Wi-Fi for now. Try a USB port on the back of the PS5",
+                                    "NexoVR: o cabo está caindo. Vou usar o Wi-Fi. Tente uma entrada USB de trás do PS5"));
+                }
+            }
             if (r == 0 && vaga >= 0)
                 snprintf(visto[vaga], sizeof visto[0], "%s", agora[j]);
             tentei = r != 0;

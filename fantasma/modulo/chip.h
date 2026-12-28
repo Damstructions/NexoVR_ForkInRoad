@@ -9,6 +9,10 @@
 #define CHIP_MEMORIA (96u << 20)
 int chip_permitido(void);
 uint64_t chip_quanto_pedir(void);              /* o tamanho da memoria de tela que o jogo deve reservar */
+/* a memoria e do jogo: existe e serve para a CPU, a GPU e o chip? Acerta o tipo se preciso. 0 = sim. aperto = o sistema
+ * nao tem outra: aceita a memoria que nao deixa mudar o tipo, se a CPU e a GPU ja leem e escrevem nela */
+int chip_memoria_serve(uint64_t ini, uint64_t fim, int aperto);
+void chip_aperto(void);                        /* daqui em diante o chip tambem aceita essa */
 void chip_jogo_ligou(void *param);             /* ReprojectionInitialize: empresta essa memoria e carrega as bibliotecas */
 void chip_jogo_desligou(void);                 /* antes de o jogo soltar a memoria */
 void chip_quest_entende(void);                 /* o app do Quest abre HEVC neste canal */

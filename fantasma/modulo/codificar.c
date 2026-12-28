@@ -330,10 +330,19 @@ static int programa_montar(unsigned w, unsigned h)
 }
 
 /* a thread dedicada: pega o quadro mais novo, converte, codifica, mede e manda pela rede. */
+static int s_lendo;                /* 1 = a thread do codificador pode estar lendo uma imagem do espelho */
+void cod_esquecer(void)
+{
+    for (int i = 0; i < 2; i++)
+        __atomic_store_n(&c.fila_p[i], NULL, __ATOMIC_SEQ_CST);
+    for (int i = 0; i < 1000 && __atomic_load_n(&s_lendo, __ATOMIC_SEQ_CST); i++)
+        r_sceKernelUsleep(1000);
+}
 static void *cod_laco(void *x)
 {
     (void)x;
     while (!c.desistiu) {
+        __atomic_store_n(&s_lendo, 0, __ATOMIC_SEQ_CST);
         chip_cuidar(__atomic_load_n(&cod_kbps, __ATOMIC_ACQUIRE), programa_largar);
         const uint64_t s = __atomic_load_n(&c.seq, __ATOMIC_ACQUIRE);
         if (s == c.vista) { r_sceKernelUsleep(300); continue; }
@@ -341,7 +350,8 @@ static void *cod_laco(void *x)
            seguinte (perdiam-se ~5 por s nos quadros mais pesados). Mais de 2 atrasados: pula para o penultimo. */
         if (s - c.vista > 2) c.vista = s - 2;
         const unsigned v = (unsigned)(c.vista++ & 1);
-        const uint8_t *p = __atomic_load_n(&c.fila_p[v], __ATOMIC_ACQUIRE);
+        __atomic_store_n(&s_lendo, 1, __ATOMIC_SEQ_CST);
+        const uint8_t *p = __atomic_load_n(&c.fila_p[v], __ATOMIC_SEQ_CST);
         if (!p) continue;
         const uint64_t chegou = __atomic_load_n(&c.fila_t[v], __ATOMIC_RELAXED);
         const unsigned fw = c.fila_w[v], fh = c.fila_h[v];

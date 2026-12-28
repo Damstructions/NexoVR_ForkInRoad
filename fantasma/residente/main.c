@@ -55,6 +55,7 @@ __asm__(".section .rodata\n.global modulo_elf\n.balign 16\nmodulo_elf:\n.incbin 
 int sceKernelGetAppInfo(pid_t pid, void *info);
 
 static FILE *s_log;
+static int s_falta_arquivo;                  /* o jogo aberto nao achou um arquivo sem o qual nao roda */
 static uint32_t s_pc;
 static car_modulo s_m;
 static uint32_t s_opcoes;                    /* chaves de teste, MOD_OP_* */
@@ -403,6 +404,10 @@ static int passada(pid_t pid, int contar)
         if (!quer || escrever(pid, g->vaga, &quer, 8) != 0) {
             erros++;
             continue;
+        }
+        if (t && !strcmp(car_na_copia(&s_m, t->nome), "sceHmd2ReprojectionGetMirroringDisplayBufferSizeAlign")) {
+            const uint32_t sim = 1;
+            escrever(pid, c->conversa + offsetof(mod_conversa, tem_espelho), &sim, 4);
         }
         trocadas++;
         diga("troca: %s em 0x%llx", t ? (char *)car_na_copia(&s_m, t->nome) : g->nid, (unsigned long long)g->vaga);
@@ -772,7 +777,7 @@ static int entrar_pela_porta(pid_t pid)
 static void passar_log(pid_t pid, uint64_t *lido)
 {
     const mod_cabecalho *c = (const mod_cabecalho *)(s_m.copia + s_m.cabecalho);
-    static char b[MOD_LOG];
+    static char b[MOD_LOG + 1];
     uint64_t w = 0;
     if (ler(pid, c->conversa, &w, 8) != 0 || w <= *lido || w - *lido > 1u << 30)   /* ao fechar vem lixo */
         return;
@@ -782,6 +787,9 @@ static void passar_log(pid_t pid, uint64_t *lido)
     const uint64_t a = n < MOD_LOG - i ? n : MOD_LOG - i;
     if (ler(pid, log + i, b, a) != 0 || (n > a && ler(pid, log, b + a, n - a) != 0))
         return;
+    b[n] = 0;
+    if (strstr(b, "falta no jogo: "))
+        s_falta_arquivo = 1;
     if (s_log) {
         fwrite(b, 1, n, s_log);
         fflush(s_log);
@@ -1050,6 +1058,8 @@ static void espiar(pid_t pid)
 
 /* Alguns jogos cuidam do proprio erro e seguem (FNAF: Help Wanted, Walking Dead): o aviso na TV espera o jogo fechar. */
 #define QUEDA_RECENTE 60000
+#define PARADA_RECENTE 5000                  /* o sinal 5 so conta como queda se o jogo fechar logo em seguida */
+static uint64_t s_quebrou_prazo;
 static uint64_t s_quebrou_ms;
 /* O jogo quebrou e o modulo segura a linha (ate 4 s) para anotarmos onde foi. So le: sem ptrace. */
 static void queda(pid_t pid, const mod_cabecalho *c)
@@ -1064,7 +1074,7 @@ static void queda(pid_t pid, const mod_cabecalho *c)
     memset(&s_f, 0, sizeof s_f);
     cada_biblioteca(pid, juntar, NULL);
     onde(q.r[20], x, sizeof x);
-    diga("QUEDA: sinal %u, endereco 0x%llx, em 0x%llx %s", q.sinal, (unsigned long long)q.end, (unsigned long long)q.r[20], x);
+    diga("%s: sinal %u, endereco 0x%llx, em 0x%llx %s", q.sinal == 5 ? "PARADA (o jogo costuma seguir)" : "QUEDA", q.sinal, (unsigned long long)q.end, (unsigned long long)q.r[20], x);
     for (int i = 1; i < 16; i++) {
         onde(q.r[i], x, sizeof x);
         diga("    %s 0x%llx %s", k[i], (unsigned long long)q.r[i], x[0] == '?' ? "" : x);
@@ -1091,6 +1101,7 @@ static void queda(pid_t pid, const mod_cabecalho *c)
     const uint32_t dois = 2;
     escrever(pid, c->conversa + offsetof(mod_conversa, queda), &dois, 4);
     s_quebrou_ms = agora_ms();
+    s_quebrou_prazo = q.sinal == 5 ? PARADA_RECENTE : QUEDA_RECENTE;
 }
 
 /* As bordas pretas do Unreal (mascara.h). Procura um pedaco por vez, para nao atrasar a conversa com o modulo, e
@@ -1223,8 +1234,14 @@ static void servir(pid_t pid, intptr_t proc)
         usleep(5000);
     }
     diga("o jogo fechou");
-    if (s_quebrou_ms && agora_ms() - s_quebrou_ms < QUEDA_RECENTE)
-        aviso(FALA("NexoVR: the game crashed. Open it again", "NexoVR: o jogo fechou com erro. Abra de novo"));
+    if (s_quebrou_ms && agora_ms() - s_quebrou_ms < s_quebrou_prazo) {
+        if (s_falta_arquivo)
+            aviso(FALA("NexoVR: this copy of the game is missing a file, so it can't open. Reinstall the game",
+                       "NexoVR: falta um arquivo nesta cópia do jogo, por isso ele não abre. Instale o jogo de novo"));
+        else
+            aviso(FALA("NexoVR: the game crashed. Open it again", "NexoVR: o jogo fechou com erro. Abra de novo"));
+    }
+    s_falta_arquivo = 0;
     unlink(DENTRO);
 }
 

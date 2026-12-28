@@ -39,6 +39,7 @@
 #include <unistd.h>
 #include "cabo.h"
 #include "vr1.h"
+#include "fichas.h"
 #include "../src/prazo.h"
 #include "relatorio.h"
 #include "versao.h"
@@ -53,7 +54,6 @@ int biblioteca_ligada(void) { return s_no_quest; }
 #define BIB_PORTA 47362
 #define BIB_VERSAO 1
 #define MARCA_VR2 0x400u
-#define META "/user/appmeta"
 #define MAX_PNG (2u << 20)
 #define MAX_FUNDO (24u << 20)    /* a arte de fundo vem em 4K: a do Synapse tem 10 MB */
 
@@ -340,6 +340,19 @@ static int mandar(int fd, const char *tag, const void *a, uint32_t na, const voi
     return 0;
 }
 
+/* um arquivo da ficha do jogo, na primeira pasta que o tiver */
+static char *ler_ficha(const char *id, const char *arquivo, size_t max, size_t *n)
+{
+    for (int i = 0; i < FICHAS_N; i++) {
+        char c[160];
+        snprintf(c, sizeof c, "%s/%s/%s", k_fichas[i], id, arquivo);
+        char *b = ler_tudo(c, max, n);
+        if (b) return b;
+    }
+    *n = 0;
+    return NULL;
+}
+
 /* param.sfo (jogos de PS4): cabecalho com magica, versao, onde ficam as chaves, onde ficam os dados e quantas entradas (u32);
  * cada entrada tem chave u16, formato u16, tamanho u32, espaco u32, dado u32. */
 static const uint8_t *sfo(const uint8_t *b, size_t n, const char *chave, uint32_t *tam)
@@ -366,12 +379,11 @@ static const uint8_t *sfo(const uint8_t *b, size_t n, const char *chave, uint32_
 #define MARCAS_VR1 (1u << 14 | 1u << 26)
 int e_vr1(const char *id, char nome[128])
 {
-    static const char *const onde[] = {META "/%s/param.sfo", "/system_data/priv/appmeta/%s/param.sfo"};
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < FICHAS_N; i++) {
         char c[160], k[16];
         size_t n = 0;
         uint32_t t = 0, a = 0;
-        snprintf(c, sizeof c, onde[i], id);
+        snprintf(c, sizeof c, "%s/%s/param.sfo", k_fichas[i], id);
         uint8_t *b = (uint8_t *)ler_tudo(c, 256 * 1024, &n);
         if (!b)
             continue;
@@ -383,7 +395,9 @@ int e_vr1(const char *id, char nome[128])
             d = sfo(b, n, "TITLE", &t);
         if (d && t)
             snprintf(nome, 128, "%.*s", (int)t, (const char *)d);
+        const int tem = sfo(b, n, "ATTRIBUTE", &t) != NULL;
         free(b);
+        if (!tem) continue;
         return (a & MARCAS_VR1) != 0;
     }
     return 0;
@@ -391,42 +405,39 @@ int e_vr1(const char *id, char nome[128])
 
 static int mandar_lista(int fd)
 {
-    DIR *d = opendir(META);
-    if (!d) { diga("biblioteca: %s nao abriu (%d)", META, errno); return mandar(fd, "NXFM", "\0\0\0\0", 4, NULL, 0); }
-    uint32_t quantos = 0;
-    struct dirent *e;
-    while ((e = readdir(d))) {
-        const int ps4 = !strncmp(e->d_name, "CUSA", 4);
-        if ((!ps4 && strncmp(e->d_name, "PPSA", 4)) || strlen(e->d_name) != 9) continue;
+    static char ids[FICHAS_MAX][10];
+    const int total = fichas_listar(ids, FICHAS_MAX);
+    if (total < 0) { diga("biblioteca: a lista de jogos do console nao abriu (%d)", errno); return mandar(fd, "NXFM", "\0\0\0\0", 4, NULL, 0); }
+    uint32_t quantos = 0, ps4_fora = 0;
+    for (int q = 0; q < total; q++) {
+        const char *const id = ids[q];
+        const int ps4 = !strncmp(id, "CUSA", 4);
         int fora = 0;
-        for (int i = 0; FORA[i]; i++) fora |= !strcmp(e->d_name, FORA[i]);
+        for (int i = 0; FORA[i]; i++) fora |= !strcmp(id, FORA[i]);
         if (fora) continue;
-        char c[160];
         size_t n = 0;
         uint8_t cab[16 + 128];
         memset(cab, 0, sizeof cab);
-        memcpy(cab, e->d_name, 9);
+        memcpy(cab, id, 9);
         char *j = NULL;
         if (ps4) {
-            if (!e_vr1(e->d_name, (char *)cab + 16)) continue;
+            if (!e_vr1(id, (char *)cab + 16)) { ps4_fora++; continue; }
         } else {
-            snprintf(c, sizeof c, META "/%s/param.json", e->d_name);
-            j = ler_tudo(c, 256 * 1024, &n);
+            j = ler_ficha(id, "param.json", 256 * 1024, &n);
             unsigned long long a3 = 0;
             if (!j || numero(j, "attribute3", &a3) != 0 || !(a3 & MARCA_VR2)) { free(j); continue; }
             nome_do_jogo(j, (char *)cab + 16);
         }
-        if (!cab[16]) memcpy(cab + 16, e->d_name, 9);
+        if (!cab[16]) memcpy(cab + 16, id, 9);
         free(j);
-        snprintf(c, sizeof c, META "/%s/icon0.png", e->d_name);
-        char *png = ler_tudo(c, MAX_PNG, &n);
+        char *png = ler_ficha(id, "icon0.png", MAX_PNG, &n);
         const int r = mandar(fd, ps4 ? "NXJ1" : "NXJG", cab, sizeof cab, png, png ? (uint32_t)n : 0);
-        diga("biblioteca: %s%s \"%s\", capa %zu bytes", ps4 ? "(PS VR1) " : "", e->d_name, (char *)cab + 16, png ? n : 0);
+        diga("biblioteca: %s%s \"%s\", capa %zu bytes", ps4 ? "(PS VR1) " : "", id, (char *)cab + 16, png ? n : 0);
         free(png);
-        if (r) { closedir(d); return -1; }
+        if (r) return -1;
         quantos++;
     }
-    closedir(d);
+    diga("biblioteca: %d jogos no console, %u na lista, %u de PS4 sem PS VR1", total, quantos, ps4_fora);
     return mandar(fd, "NXFM", &quantos, 4, NULL, 0);
 }
 
@@ -443,9 +454,7 @@ static int mandar_fundo(int fd, const char *id)
     char *png = NULL;
     size_t n = 0;
     for (int i = 0; nomes[i] && !png; i++) {
-        char c[160];
-        snprintf(c, sizeof c, META "/%s/%s", id, nomes[i]);
-        png = ler_tudo(c, MAX_FUNDO, &n);
+        png = ler_ficha(id, nomes[i], MAX_FUNDO, &n);
         if (png && (n < 64 || n >= MAX_FUNDO)) { free(png); png = NULL; }
     }
     const int r = mandar(fd, "NXFD", cab, sizeof cab, png, png ? (uint32_t)n : 0);

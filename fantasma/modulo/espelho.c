@@ -8,11 +8,13 @@
  * Formato das imagens e da porta: PS5VR app_vr.c e eng_agc_runtime.c. */
 #include "canto.h"
 #include "modulo.h"
+#include "oferta.h"
 #include "../build/modulo/espelho_gpu.h"
 #include "../build/modulo/espelho_tv_gpu.h"
 
 #ifdef FAN_MEDIR_CODIFICADOR
 #include "chip.h"
+void cod_esquecer(void);
 void cod_medir(const uint8_t *yuv, unsigned w, unsigned h, uint64_t chegou_us);   /* codificador por software */
 #endif
 
@@ -78,6 +80,8 @@ static struct {
     uint32_t lido_total;
     int64_t lido_arg;
     int lido_img, img_atual;
+    int do_jogo;                     /* as imagens estao na memoria do jogo: 1 + de onde (oferta.h); 0 = nossas */
+    int conj1080;                    /* o conjunto em que registramos as de 1080 */
 } e = {.tv = -1, .pronta = -1, .tl = LARG, .ta = ALT};
 /* Modo hardware (o Quest pede com "H"): sem o streaming por software; a TV em 4K com dois quadros por imagem (o atual
  * em cima, o anterior embaixo), que a captura do PS5 comprime por hardware. */
@@ -104,10 +108,121 @@ static void limpar_cache(const void *p, size_t n)
     __builtin_ia32_mfence();
 }
 
+_Static_assert(OF_TV <= TAM_IMAGEM && NTV * OF_TV + NSTREAM * OF_64K(STREAM4K_LARG * STREAM4K_ALT * 3ull / 2) <= OF_ESPELHO &&
+               NTV * OF_TV + NSTREAM * OF_64K(STREAM4K_LARG * STREAM4K_ALT * 3ull / 2) <= OF_TELA, "cabe na memoria do jogo");
+#define TAM_CONTROLE 0x40000u
+static void preparar_controle(uint8_t *m)
+{
+    memset(m, 0, 0x10000);
+    memcpy(m + O_CODIGO, k_espelho_tv, sizeof k_espelho_tv);
+    memcpy(m + O_CODIGO + 0x2000, k_espelho, sizeof k_espelho);
+    memcpy(m + O_MEDIDA, k_medida, sizeof k_medida);
+    limpar_cache(m, 0x11000);
+    __atomic_store_n(&e.mem, m, __ATOMIC_RELEASE);
+}
+
+int esp_apertado(uint64_t mib)
+{
+    int64_t onde = 0;
+    size_t livre = 0;
+    if (!r_sceKernelAvailableDirectMemorySize || r_sceKernelAvailableDirectMemorySize(0, (int64_t)16 << 30, 0x10000, &onde, &livre) != 0)
+        livre = 0;
+    fan_host_log("memoria: o maior pedaco livre no sistema tem %llu MiB", (unsigned long long)(livre >> 20));
+    return livre < mib << 20;
+}
+
+static uint64_t s_espera_de;         /* 0 = nenhuma oferta a caminho */
+static int s_devolver;
+void esp_aguardar_oferta(void) { __atomic_store_n(&s_espera_de, fan_host_now_us(), __ATOMIC_RELEASE); }
+void esp_oferecer(int da_tela, void *p, size_t n)
+{
+    oferta_por(da_tela, p, n);
+    fan_host_log("memoria: o jogo entregou %llu MiB em %p (%s)", (unsigned long long)(n >> 20), p, da_tela ? "tela" : "espelho da TV");
+}
+void esp_devolver_memoria(int da_tela)
+{
+    oferta_por(da_tela, NULL, 0);
+    if (__atomic_load_n(&e.do_jogo, __ATOMIC_ACQUIRE) != 1 + da_tela)
+        return;
+    __atomic_store_n(&s_devolver, 1, __ATOMIC_RELEASE);          /* quem larga e a linha de trabalho */
+    for (int i = 0; i < 3000 && __atomic_load_n(&e.do_jogo, __ATOMIC_ACQUIRE); i++)
+        r_sceKernelUsleep(1000);
+    if (__atomic_load_n(&e.do_jogo, __ATOMIC_ACQUIRE))
+        fan_host_log("memoria: nao larguei a do jogo a tempo");
+}
+
+#ifdef FAN_MEDIR_CODIFICADOR
+/* As imagens na memoria do jogo; o controle (marcas que a GPU do jogo tambem escreve) fica sempre em memoria nossa. */
+static int reservar_no_jogo(void)
+{
+    int feito = 0;
+    pthread_mutex_lock(&s_of_trava);
+    for (int f = 0; f < OF_FONTES && !feito; f++) {
+        if (!s_of[f].p)
+            continue;
+        const uint64_t ini = (uint64_t)(uintptr_t)s_of[f].p;
+        if (chip_memoria_serve(ini, ini + s_of[f].n, 1) != 0) {
+            s_of[f].p = NULL;
+            continue;
+        }
+        if (!e.mem) {
+            int64_t onde = 0;
+            void *va = NULL;
+            int rc = r_sceKernelAllocateDirectMemory(0, (int64_t)16 << 30, TAM_CONTROLE, 0x10000, 12, &onde);
+            if (rc == 0 && (rc = r_sceKernelMapDirectMemory(&va, TAM_CONTROLE, 0x33, 0, onde, 0x10000)) != 0)
+                r_sceKernelReleaseDirectMemory(onde, TAM_CONTROLE);
+            if (rc != 0 || !va) {
+                static int dito;
+                if (!dito++)
+                    fan_host_log("espelho: nem %u KiB de controle o sistema deu (0x%08x)", TAM_CONTROLE >> 10, rc);
+                break;
+            }
+            preparar_controle(va);
+        }
+        for (int g = chip_permitido() ? 2 : 1; g >= 0 && !feito; g--) {
+            const size_t st = g > 1 ? STREAM4K_LARG * STREAM4K_ALT * 3u / 2u : g ? STREAM60_LARG * STREAM60_ALT * 3u / 2u : STREAM_LARG * STREAM_ALT * 3u / 2u;
+            void *tv[NTV];
+            if (oferta_dividir(s_of[f].p, s_of[f].n, NTV, NSTREAM, st, tv, e.imagem + NTV) != 0)
+                continue;
+            for (int i = 0; i < NTV; i++)
+                e.img1080[i] = e.imagem[i] = tv[i];
+            e.cabe60 = g;
+            chip_cabe(g);
+            __atomic_store_n(&e.do_jogo, 1 + f, __ATOMIC_RELEASE);
+            feito = 1;
+            fan_host_log("espelho: imagens na memoria do jogo, %p, %llu MiB (nivel %d)", (void *)s_of[f].p, (unsigned long long)(s_of[f].n >> 20), g);
+        }
+        if (!feito)
+            s_of[f].p = NULL;
+    }
+    pthread_mutex_unlock(&s_of_trava);
+    return feito ? 0 : -1;
+}
+#endif
+
 void esp_reservar(void)
 {
-    if (e.mem)
+    if (e.img1080[0])
         return;
+#ifdef FAN_MEDIR_CODIFICADOR
+    /* o sistema no fim: primeiro a do jogo, e a que sobrar fica para o chip; com folga, a nossa, como sempre */
+    const int aperto = __atomic_load_n(&s_espera_de, __ATOMIC_ACQUIRE) || s_of[OF_DA_TELA].p;
+    if (aperto && reservar_no_jogo() == 0)
+        return;
+    /* o jogo ja perguntou o tamanho do espelho e vai entrega-lo logo depois de ligar o VR */
+    const uint64_t de = __atomic_load_n(&s_espera_de, __ATOMIC_ACQUIRE);
+    if (de && !e.tentou) {
+        static uint64_t vr_de;
+        if (!vr_de)
+            vr_de = fan_host_now_us();
+        if (fan_host_now_us() - vr_de < 3000000)
+            return;
+    }
+    static uint64_t tentou_us;                       /* sem memoria: de novo a cada 1 s, e nao a cada volta */
+    if (tentou_us && fan_host_now_us() - tentou_us < 1000000)
+        return;
+    tentou_us = fan_host_now_us();
+#endif
     int64_t onde = 0;
     void *va = NULL;
     /* Primeiro com lugar para a imagem maior (jogo a 60); se o jogo nao tiver, a de sempre. */
@@ -124,11 +239,15 @@ void esp_reservar(void)
             r_sceKernelReleaseDirectMemory(onde, tam);
         if (rc == 0 && va)
             break;
-        if (grande)
+        if (grande && !e.tentou)
             fan_host_log("espelho: sem memoria para a imagem maior (0x%08x); fica %ux%u", rc, grande > 1 ? STREAM60_LARG : STREAM_LARG,
                          grande > 1 ? STREAM60_ALT : STREAM_ALT);
     }
     if (rc != 0 || !va) {
+#ifdef FAN_MEDIR_CODIFICADOR
+        if (!aperto && reservar_no_jogo() == 0)
+            return;
+#endif
         if (!e.tentou++)
             fan_host_log("espelho: sem memoria para a TV (0x%08x)", rc);
         return;
@@ -143,12 +262,8 @@ void esp_reservar(void)
 #ifdef FAN_MEDIR_CODIFICADOR
     chip_cabe(grande);
 #endif
-    memset(m, 0, 0x10000);
-    memcpy(m + O_CODIGO, k_espelho_tv, sizeof k_espelho_tv);
-    memcpy(m + O_CODIGO + 0x2000, k_espelho, sizeof k_espelho);
-    memcpy(m + O_MEDIDA, k_medida, sizeof k_medida);
-    limpar_cache(m, 0x11000);
-    __atomic_store_n(&e.mem, m, __ATOMIC_RELEASE);
+    if (!e.mem)
+        preparar_controle(m);
     fan_host_log("espelho: %u MiB reservados em %p (imagem a 60: %s)", (unsigned)(TAM_TUDO_DE(grande) >> 20), va,
                  grande > 1 ? "ate 3840x2160" : grande ? "3200x1824" : "nao cabe");
 }
@@ -177,6 +292,7 @@ void esp_fechou_tv(int h)
 /* Ha jogos que, ao entrar no VR, fecham a TV e ficam so com a porta do headset. O espelho e o ritmo
  * (os avisos de vblank ja ligados) dependem dela: continua aberta, agora nossa. */
 static int s_guardada = -1;
+static uint32_t s_enviada;       /* o numero da ultima lista nossa mandada a GPU */
 int esp_guardar_tv(int h)
 {
     fan_stats st;
@@ -274,6 +390,39 @@ static void medir_tela(uint64_t agora)
     }
 }
 
+/* O jogo sai do VR e vai soltar a memoria: a TV larga as nossas imagens, o codificador tambem, e so entao ela volta. */
+static void largar_memoria(void)
+{
+    __atomic_store_n(&e.pronta, -1, __ATOMIC_RELEASE);
+    if (e.mem && s_enviada) {
+        volatile uint32_t *fim = (volatile uint32_t *)(e.mem + O_MARCAS + 4);
+        for (int i = 0; i < 1000 && *fim != s_enviada; i++) {
+            r_sceKernelUsleep(1000);
+            limpar_cache((const void *)fim, 4);
+        }
+    }
+#ifdef FAN_MEDIR_CODIFICADOR
+    cod_esquecer();
+#endif
+    int rc = 0;
+    if (e.reg1080 && e.tv >= 0 && r_sceVideoOutUnregisterBuffers) {
+        r_sceVideoOutSubmitFlip(e.tv, -1, 1, 0);     /* sem imagem: a porta recusa soltar a que esta na tela */
+        for (int i = 0; i < 100; i++) {
+            r_sceKernelUsleep(5000);
+            if ((rc = r_sceVideoOutUnregisterBuffers(e.tv, e.conj1080)) == 0)
+                break;
+        }
+    }
+    fan_host_log("espelho: memoria devolvida ao jogo (TV 0x%08x)", rc);
+    for (int i = 0; i < NTV; i++)
+        e.img1080[i] = e.imagem[i] = NULL;
+    for (int i = 0; i < NSTREAM; i++)
+        e.imagem[NTV + i] = NULL;
+    e.registrado = e.reg1080 = e.cabe60 = 0;
+    __atomic_store_n(&s_devolver, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&e.do_jogo, 0, __ATOMIC_RELEASE);
+}
+
 static void soltar_jogo(void);
 static int quer_4k(void)
 {
@@ -354,7 +503,7 @@ de_novo:
     }
     if (conjunto >= e.conjunto)
         e.conjunto = conjunto + 1;
-    if (e.em4k) e.reg4k = 1; else e.reg1080 = 1;
+    if (e.em4k) e.reg4k = 1; else { e.reg1080 = 1; e.conj1080 = conjunto; }
     e.base = inicio;
     e.registrado = 1;
     fan_host_log("espelho: TV %ux%u%s", e.tl, e.ta, e.em4k ? " (modo hardware)" : "");
@@ -757,6 +906,7 @@ static int desenhar(int k, uint32_t t[2][8], uint32_t c[4][8], fan_quadro *q, un
             fan_host_log("espelho: SubmitDcb -> 0x%08x", rc);
         return -1;
     }
+    s_enviada = valor;
     volatile uint32_t *fim = (volatile uint32_t *)(e.mem + O_MARCAS + 4);
     int soltou = 0;
     for (const uint64_t de = fan_host_now_us(); *fim != valor;) {
@@ -884,7 +1034,7 @@ void esp_quadro(int imagem, int64_t arg)
         e.vistos_img[imagem]++;
         e.img_atual = imagem;
         s_diag_troca_param += q.imagem != imagem;
-        s_diag_quadro_arg += (int64_t)q.quadro != arg;
+        s_diag_quadro_arg += q.arg != arg;
     }
     pthread_mutex_unlock(&s_trava);
 }
@@ -1236,7 +1386,9 @@ static void *trabalho(void *x)
     unsigned feitos = 0, falhas = 0, k = 0;
     int vr = 0;
     for (;;) {
-        if (!e.mem) {                /* a memoria so quando o VR liga: antes o jogo ainda esta abrindo */
+        if (__atomic_load_n(&s_devolver, __ATOMIC_ACQUIRE))
+            largar_memoria();
+        if (!e.img1080[0]) {         /* a memoria so quando o VR liga: antes o jogo ainda esta abrindo */
             fan_stats v;
             fan_get_stats(&v);
             if (v.vr_mode)
@@ -1331,7 +1483,7 @@ static void *trabalho(void *x)
             fan_host_log("espelho: modo %s", g_cod_hw ? "hardware" : "software");
             e.registrado = 0;
         }
-        if (!st.vr_mode || preparar_tv() != 0) {
+        if (!st.vr_mode || !e.img1080[0] || preparar_tv() != 0) {
             cab_quadro(&q);                            /* sem TV, mas a vibracao continua */
             continue;
         }

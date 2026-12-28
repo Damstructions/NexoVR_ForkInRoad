@@ -30,6 +30,7 @@ typedef struct {
     uint32_t pedido, feito;          /* o modulo pede nova passada nas tabelas; o residente confirma */
     uint32_t vazias;                 /* quantas respostas vazias ja tem dono */
     uint32_t quadros_vr, flips_tv, perguntas;   /* o que o jogo ja fez: imagens ao headset, a TV, "tem headset?" */
+    uint32_t tem_espelho;            /* do residente: o jogo pede memoria para o espelho da TV (GetMirroringDisplayBuffer...) */
     /* o jogo quebrou: 0 nada, 1 o modulo escreveu e espera, 2 o residente ja anotou */
     _Alignas(8) uint32_t queda;
     uint32_t queda_sinal;

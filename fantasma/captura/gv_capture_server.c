@@ -74,7 +74,9 @@ static int send_msg(int fd, uint8_t type, uint8_t flags, uint64_t captured, uint
   return r;
 }
 
+static int g_calado; /* fantasma: sem jogo aberto o som recusa sempre; o app pede a cada 2 s e isso enchia o registro */
 static void log_line(const char *line) {
+  if (g_calado) return;
   if (g_log_path && !g_logf) g_logf = fopen(g_log_path, "w");
   FILE *f = g_logf ? g_logf : stderr;
   struct timespec ts;
@@ -127,17 +129,23 @@ static void serve_client(int fd, volatile int *stop) {
     logf_("a client that isn't a Ghost VR title of this version: closed");
     return;
   }
+  static int recusou, recusou_res = -1;
+  g_calado = recusou && recusou_res == h.res;
   logf_("title asks res %d, %d fps, %s, %u kbps, audio %d, system UI %s", h.res, h.fps, h.hevc ? "HEVC" : "H.264", h.kbps,
         h.audio, h.no_system_ui ? "left out" : "in");
   g_client = fd;
   gv_avcap_config c = {.res = h.res, .fps = h.fps, .hevc = h.hevc, .kbps = h.kbps, .audio = h.audio, .no_system_ui = h.no_system_ui};
   int r = gv_avcap_open(&c, log_line);
+  if (r != recusou) g_calado = 0;
+  recusou = r;
+  recusou_res = h.res;
   if (r) {
     char msg[96];
     snprintf(msg, sizeof msg, "Avcap2 capture couldn't start (%#x)", (unsigned)r);
     log_line(msg);
     g_client = -1;
     send_msg(fd, GV_CAP_ERROR, 0, 0, 0, 0, 0, msg, strlen(msg), NULL, 0);
+    g_calado = 0;
     return;
   }
   /* READY carries the capture's size: smaller than asked when the TV's mode is (a title that

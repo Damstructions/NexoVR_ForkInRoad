@@ -159,7 +159,7 @@ static void *rede_som(void *x)
     AAudioStream *st = abrir_saida();
     size_t cap = 1 << 16;
     uint8_t *b = malloc(cap);
-    int avisou = 0;
+    int avisou = 0, recusas = 0;      /* sem jogo aberto o PS5 recusa o som: diz uma vez e segue tentando */
     for (;;) {
         const uint32_t ip = rede_ip_ps5();
         if (!ip) { sleep(1); continue; }
@@ -174,7 +174,7 @@ static void *rede_som(void *x)
         const int com_tv = atomic_load(&g_tv_quer);
         const uint32_t h[8] = {MAGIA_GVC1, 1, com_tv ? 6u : 0u, com_tv ? 120u : 60u, com_tv ? 1u : 0u, com_tv ? 40000u : KBPS_PADRAO, 1, 0};   /* pede 4K: a captura desce sozinha ate o que a saida tem */
         send(fd, h, sizeof h, MSG_NOSIGNAL);
-        LOGI("audio: ligado na captura do PS5%s", com_tv ? " (com a tela da TV)" : "");
+        if (!recusas) LOGI("audio: ligado na captura do PS5%s", com_tv ? " (com a tela da TV)" : "");
         uint64_t ultimo = agora_us(), relato = agora_us();
         size_t tem = 0;
         int pacotes = 0;
@@ -233,6 +233,8 @@ static void *rede_som(void *x)
                 }
                 const uint8_t *m = c + 40;
                 if (c[4] == 4) {   /* PCM float estereo 48 kHz */
+                    if (recusas) LOGI("audio: o PS5 aceitou o som depois de %d recusas", recusas);
+                    recusas = 0;
                     ultimo = agora_us();
                     float f[256];
                     for (uint32_t j = 0; j + 8 <= bytes; j += sizeof f) {
@@ -255,7 +257,7 @@ static void *rede_som(void *x)
                     memcpy(&hh, c + 12, 2);
                     tv_receber(c[4], m, bytes, c[5] & 1, w, hh);
                 } else if (c[4] == 2) {
-                    LOGW("audio: ERRO %.*s", (int)(bytes > 300 ? 300 : bytes), (const char *)m);
+                    if (!recusas++) LOGW("audio: ERRO %.*s; sigo tentando", (int)(bytes > 300 ? 300 : bytes), (const char *)m);
                 } else if (c[4] == 5) {
                     LOGI("gravacao: %.*s", (int)(bytes > 900 ? 900 : bytes), (const char *)m);
                 }
@@ -271,7 +273,7 @@ static void *rede_som(void *x)
         close(fd);
         tv_fechou();
         const int troca = atomic_load(&g_tv_quer) != com_tv;
-        LOGI("audio: captura fechou; tento de novo em %s", troca ? "seguida" : "2 s");
+        if (!recusas) LOGI("audio: captura fechou; tento de novo em %s", troca ? "seguida" : "2 s");
         if (!troca) sleep(2);
         if (!st || atomic_exchange(&s_reabrir, 0)) {
             if (st) AAudioStream_close(st);

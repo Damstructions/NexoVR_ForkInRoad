@@ -139,6 +139,10 @@ extern mod_conversa g_conversa;
 
 /* espelho.c: os olhos do jogo na TV, e o aviso do quadro ao PC */
 void esp_reservar(void);                                        /* na entrada do jogo */
+int  esp_apertado(uint64_t mib);                                /* 1 = o sistema tem menos que isto livre para nos */
+void esp_oferecer(int da_tela, void *p, size_t n);              /* memoria que o jogo reservou para o PS VR2 (oferta.h) */
+void esp_devolver_memoria(int da_tela);                        /* o jogo vai solta-la: so volta depois de largar tudo */
+void esp_aguardar_oferta(void);                                /* o jogo vai entregar o espelho: esperar por ele */
 void esp_registrar(int inicio, void *const *imagens, int n);    /* as imagens que o jogo da ao headset */
 void esp_quadro(int imagem, int64_t arg);                       /* o jogo entregou um quadro */
 void ritmo_quadro(int64_t arg);                                  /* o relogio do headset: um quadro novo */

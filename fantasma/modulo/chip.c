@@ -49,9 +49,10 @@ uint64_t chip_quanto_pedir(void)
     return s_pedida ? s_pedida : 1u << 20;
 }
 
-static int emprestar(void *onde, size_t tam)
+static int s_aperto;
+void chip_aperto(void) { s_aperto = 1; }
+int chip_memoria_serve(uint64_t ini, uint64_t fim, int aperto)
 {
-    const uint64_t ini = ((uint64_t)onde + P64K - 1) & ~(P64K - 1), fim = ((uint64_t)onde + tam) & ~(P64K - 1);
     if (!r_sceKernelVirtualQuery || !r_sceKernelMtypeprotect || !r_sceKernelMprotect)
         return -1;
     for (uint64_t a = ini; a < fim;) {
@@ -71,10 +72,19 @@ static int emprestar(void *onde, size_t tam)
         if (rc && m.tipo != TIPO_MEMORIA && (m.prot & PROTECAO) == PROTECAO)
             rc = 0;
 #endif
+        if (rc && aperto && (m.prot & PROTECAO) == PROTECAO)
+            rc = 0;
         if (rc)
             return -1;
         a = ate;
     }
+    return 0;
+}
+static int emprestar(void *onde, size_t tam)
+{
+    const uint64_t ini = ((uint64_t)onde + P64K - 1) & ~(P64K - 1), fim = ((uint64_t)onde + tam) & ~(P64K - 1);
+    if (chip_memoria_serve(ini, fim, s_aperto) != 0)
+        return -1;
     memset(s_emp.usada, 0, sizeof s_emp.usada);
     s_emp.base = (uint8_t *)ini;
     s_emp.n = fim > ini ? (fim - ini) / P64K : 0;

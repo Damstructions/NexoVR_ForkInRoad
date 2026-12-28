@@ -131,6 +131,33 @@ int main(void)
         CHECK(fan_sceHmd2ReprojectionGetStatus(es) == 0 && es[0] == 0 && es[0x67] == 0 && es[0x68] == 0xaa);
         CHECK(fan_sceHmd2ReprojectionGetStatus(NULL) != 0 && fan_sceHmd2ReprojectionQuerySeeThroughBufferSizeAlign().size == 0x1106000);
     }
+    {   /* Resident Evil 4: SetParam e o flip levam o instante previsto, e nao o numero do quadro */
+        static uint8_t cam[0x148];
+        const struct { const void *c; int32_t n; } pr = {cam, 1};
+        const uint64_t base = 898;
+        CHECK(fan_sceVideoOutOpen(0, 32, 0, NULL) == vh);
+        void *imgs[12] = {0};
+        CHECK(fan_sceVideoOutRegisterBuffers2(vh, 0, 0, imgs, 3, NULL, 0, NULL) == 0);
+        cam[0] = 0x10;
+        for (uint64_t f = base; f < base + 40; f++) {
+            uint64_t p = 0;
+            fan_quadro u;
+            now += FAN_FRAME_US;
+            CHECK(fan_sceHmd2ReprojectionBeginFrame(f) == 0 && fan_sceHmd2ReprojectionGetPredictedDisplayTime(f, &p) == 0 && p);
+            CHECK(fan_sceHmd2ReprojectionSetParam((uint32_t)(f % 3), p, &pr, NULL) == 0);
+            CHECK(fan_sceVideoOutSubmitFlip(vh, (int)(f % 3), 1, (int64_t)p) == 0);
+            fan_ultimo_quadro(&u);
+            CHECK(u.quadro == f && u.arg == (int64_t)p && u.previsto == p && u.imagem == (int)(f % 3));
+            if (f == base + 20) {    /* um numero qualquer: o instante na camada diz o quadro */
+                memcpy(cam + 0x88, &p, 8);
+                CHECK(fan_sceHmd2ReprojectionSetParam(0, 0xabcdef0123ull, &pr, NULL) == 0);
+                CHECK(fan_sceVideoOutSubmitFlip(vh, 0, 1, 0xabcdef0123ll) == 0);
+                fan_ultimo_quadro(&u);
+                CHECK(u.quadro == f && u.previsto == p && u.arg == 0xabcdef0123ll);
+            }
+        }
+        CHECK(fan_sceHmd2ReprojectionSetParam(0, base + 45, &pr, NULL) != 0);   /* quadro que o BeginFrame nao comecou */
+    }
     printf("%s: 36000 quadros, giro %.1f a %.1f graus, esperas de fila %d, %d linhas de log\n",
            fails ? "FALHOU" : "OK", ymin, ymax, full, logs);
     return fails != 0;

@@ -254,7 +254,7 @@ int fan_sceHmd2GetFieldOfView(int handle, void *fov)
 fan_size_align fan_sceHmd2ReprojectionQueryBufferSizeAlign(void)
 {
     FIRST("QueryBufferSizeAlign");
-    return (fan_size_align){1u << 20, 0x10000};
+    return (fan_size_align){0x110000, 0x10000};   /* o PS VR2 pede 0x100828 (Othervisor); era 1 MiB, menor */
 }
 
 fan_size_align fan_sceHmd2ReprojectionQueryDisplayBufferSizeAlign(void)
@@ -394,6 +394,33 @@ int fan_sceHmd2ReprojectionGetPredictedDisplayTime(uint64_t frame, uint64_t *tim
     return 0;
 }
 
+/* O segundo argumento do SetParam e o numero da troca (flipArg), e o jogo poe nele o que quiser; o Othervisor (bps2414,
+ * GPL-3.0-or-later) o trata assim. Quase todos poem o numero do quadro; o Resident Evil 4 poe o instante previsto, e
+ * recusar deixava o headset sem imagem nenhuma. A ordem: o numero do quadro, o instante, o instante escrito na camada
+ * (+0x88), o quadro mais novo. Um numero vizinho dos quadros comecados e de um BeginFrame recusado: continua recusado
+ * (o Beat Saber conta com isso). Devolve a vaga, ou -1. Com s_lock. */
+static int vaga_do_quadro(uint64_t arg, const uint8_t *camada)
+{
+    uint64_t na_camada = 0;
+    int novo = -1;
+    if (camada && camada[0] == 0x10)
+        memcpy(&na_camada, camada + 0x88, 8);
+    if (s.slot[arg % FRAME_SLOTS].time && s.slot[arg % FRAME_SLOTS].frame == arg)
+        return (int)(arg % FRAME_SLOTS);
+    for (int i = 0; i < FRAME_SLOTS; i++)
+        if (s.slot[i].time && s.slot[i].time == arg)
+            return i;
+    for (int i = 0; i < FRAME_SLOTS; i++)
+        if (s.slot[i].time && (novo < 0 || s.slot[i].time > s.slot[novo].time))
+            novo = i;
+    if (novo < 0 || arg - s.slot[novo].frame + 1000 <= 2000)
+        return -1;
+    for (int i = 0; i < FRAME_SLOTS; i++)
+        if (s.slot[i].time && s.slot[i].time == na_camada)
+            return i;
+    return novo;
+}
+
 uint32_t fan_params, fan_param_multi;   /* SetParam feitos; o numero do ultimo com mais de uma camada (0 = nenhum) */
 int fan_sceHmd2ReprojectionSetParam(uint32_t buffer, uint64_t frame, const void *param, const void *trace)
 {
@@ -402,12 +429,20 @@ int fan_sceHmd2ReprojectionSetParam(uint32_t buffer, uint64_t frame, const void 
     if (!param)
         return refuse("SetParam: ponteiro nulo");
     pthread_mutex_lock(&s_lock);
-    const int ok = s.slot[frame % FRAME_SLOTS].frame == frame && s.slot[frame % FRAME_SLOTS].time;
     /* param: {camadas, quantas, ...}; a camada como o PS5VR a preenche (0x148 bytes) */
     const uint8_t *camada;
     int32_t camadas;
     memcpy(&camada, param, sizeof camada);
     memcpy(&camadas, (const uint8_t *)param + 8, 4);
+    const uint64_t arg = frame;
+    const int vaga = vaga_do_quadro(arg, camadas > 0 ? camada : NULL), ok = vaga >= 0;
+    if (ok) {
+        frame = s.slot[vaga].frame;
+        static int dito;
+        if (frame != arg && !dito++)
+            fan_host_log("[falso] o jogo numera as trocas do jeito dele: %llu e o quadro %llu", (unsigned long long)arg,
+                         (unsigned long long)frame);
+    }
     {   /* ha quantos quadros o jogo mandou mais de uma camada pela ultima vez (ver esp_espera_gpu) */
         const uint32_t n = __atomic_add_fetch(&fan_params, 1, __ATOMIC_RELAXED);
         if (camadas > 1)
@@ -448,6 +483,7 @@ int fan_sceHmd2ReprojectionSetParam(uint32_t buffer, uint64_t frame, const void 
     if (ok && camada && camadas > 0) {
         fan_quadro *q = &s.param[frame % FRAME_SLOTS];
         q->quadro = frame;
+        q->arg = (int64_t)arg;
         q->previsto = s.slot[frame % FRAME_SLOTS].time;
         q->imagem = (int)buffer;
         memcpy(q->tan, camada + 0x48, 32);
@@ -1012,10 +1048,11 @@ int fan_sceVideoOutSubmitFlip(int handle, int index, int flip_mode, int64_t flip
     if (ok) {
         s.st.last_buffer = index;
         s.st.submitted++;
-        const fan_quadro *q = &s.param[(uint64_t)flip_arg % FRAME_SLOTS], *achou = NULL;
-        if (q->quadro == (uint64_t)flip_arg && q->imagem == index)
-            achou = q;
-        else                         /* o jogo usa outro numero no flip: o ultimo desta imagem */
+        const fan_quadro *q, *achou = NULL;
+        for (q = s.param; q < s.param + FRAME_SLOTS; q++)
+            if (q->quadro && q->arg == flip_arg && q->imagem == index && (!achou || q->quadro > achou->quadro))
+                achou = q;
+        if (!achou)                  /* o jogo usa outro numero no flip: o ultimo desta imagem */
             for (q = s.param; q < s.param + FRAME_SLOTS; q++)
                 if (q->quadro && q->imagem == index && (!achou || q->quadro > achou->quadro))
                     achou = q;
