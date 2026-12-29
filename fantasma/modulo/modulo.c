@@ -7,6 +7,7 @@
 #include "modulo.h"
 #include "avisos.h"
 #include "abertura.h"
+#include "com_imagem.h"
 #ifdef FAN_MEDIR_CODIFICADOR
 #define OFERTA_SO_NUMEROS
 #include "chip.h"
@@ -386,9 +387,42 @@ static int h_ritmo_vr(uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3)
 /* sceHmd2ReprojectionSetParamWithBuffer (QxBJF-G2v5k): o Gran Turismo 7 entrega o quadro por aqui. Medido em
  * os 4 primeiros argumentos sao os do SetParam (imagem, quadro, parametro, rastro) e a camada e do tipo
  * 0x12, uma tela plana com a textura dentro (src/fantasma.c). */
+static int s_jogo_registrou;         /* o jogo registrou ele mesmo as imagens do headset (sceVideoOutRegisterBuffers2) */
 static int h_spb(uint32_t imagem, uint64_t quadro, const void *param, const void *rastro)
 {
-    return fan_sceHmd2ReprojectionSetParam(imagem, quadro, param, rastro);
+    /* O HITMAN nunca registra: cada camada traz a sua textura. Sem isto toda troca era recusada ("handle ou imagem"). */
+    struct { const uint8_t *c; int32_t n, r; } p = {0};
+    if (param)
+        memcpy(&p, param, sizeof p);
+    ci_quadro q;
+    if (__atomic_load_n(&s_jogo_registrou, __ATOMIC_RELAXED) || !p.c || p.n < 1 || imagem >= 16 || !ci_traduzir(p.c, p.n, &q))
+        return fan_sceHmd2ReprojectionSetParam(imagem, quadro, param, rastro);
+    static int antes = -1, ditos;
+    const int agora = p.c[0] | p.n << 8 | (p.n > 1 ? p.c[CI_PASSO] << 16 : 0);
+    if (agora != antes && ditos < 8) {   /* o formato mudou (tela plana <-> VR): as camadas como o jogo as deu */
+        ditos++;
+        for (int j = 0; j < p.n && j < CI_MAX; j++)
+            for (int i = 0; i < CI_PASSO; i += 32) {
+                uint32_t w[8] = {0};
+                memcpy(w, p.c + j * CI_PASSO + i, (size_t)(CI_PASSO - i < 32 ? CI_PASSO - i : 32));
+                fan_host_log("com imagem: quadro %llu camada %d/%d +0x%03x: %08x %08x %08x %08x %08x %08x %08x %08x",
+                             (unsigned long long)quadro, j, p.n, i, w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]);
+            }
+    }
+    antes = agora;
+    for (int j = 0; j < q.n; j++)
+        if (ci_sem_pose(q.cam[j])) {     /* presa ao rosto: vale a cabeca de agora */
+            fan_pose c;
+            fan_pose_at(0, &c);
+            memcpy(q.cam[j] + 0x68, c.pos, 12);
+            memcpy(q.cam[j] + 0x74, c.quat, 16);
+        }
+    const struct { const void *c; uint32_t n; } d = {q.reg, (uint32_t)q.n};
+    void *b[4] = {(void *)&d, NULL, NULL, NULL};
+    fan_sceVideoOutRegisterBuffers2(FAN_VO_HANDLE, 0, (int)imagem, b, 1, NULL, 0, NULL);
+    esp_registrar((int)imagem, b, 1);
+    const struct { const void *c; int32_t n, r; uint64_t z; } novo = {q.cam, q.n, 0, 0};
+    return fan_sceHmd2ReprojectionSetParam(imagem, quadro, &novo, rastro);
 }
 
 /* -- Pad: so os controles 3 e 4 sao nossos --------------------------------------- */
@@ -462,8 +496,87 @@ COMUM(scePadSetTiltCorrectionState)
 COMUM(scePadSetAngularVelocityDeadbandState)
 COMUM(scePadResetOrientation)
 COMUM(scePadVrControllerRead)
-COMUM(scePadVrControllerReadCombinedState)
-COMUM(scePadVrControllerGetTriggerEffectState)
+/* -- Os gatilhos com resistencia -----------------------------------------------------
+ * O jogo manda a resistencia e depois pergunta em que ponto o dedo esta; o HITMAN so estrangula com essa resposta (a pergunta
+ * no plural, scePadVrControllerGetTriggerEffectStates, ficava com a funcao verdadeira, que recusa os nossos controles).
+ * O Touch nao tem a resistencia, mas o ponto sai do curso do gatilho. Formato e respostas: Othervisor (GPL-3.0, hooks.c).
+ * param: byte 0 = quais lados mudam (1 esquerdo, 2 direito); de 8 em diante, 56 bytes por lado: modo e valores. */
+static struct { uint32_t modo; uint8_t de, ate; } s_efeito[2];
+static void guardar_um(int m, const uint8_t *cmd)   /* cmd: modo em 0, valores de 8 em diante */
+{
+    static int ditos;
+    {
+        const uint8_t *v = cmd + 8;
+        uint32_t modo;
+        memcpy(&modo, cmd, 4);
+        uint8_t de = v[0], ate = v[1];
+        if (modo == 4 || modo == 6) {    /* uma forca para cada decimo do curso */
+            v += modo == 6;
+            for (de = 0; de < 9 && !v[de];)
+                de++;
+        }
+        if ((s_efeito[m].modo != modo || s_efeito[m].de != de || s_efeito[m].ate != ate) && ditos++ < 60)
+            fan_host_log("gatilho: resistencia do lado %d: modo %u, de %u a %u", m, modo, de, ate);
+        s_efeito[m].modo = modo;
+        s_efeito[m].de = de;
+        s_efeito[m].ate = ate;
+    }
+}
+static void guardar_efeito(const uint8_t *p)
+{
+    for (int m = 0; p && m < 2; m++)
+        if (p[0] >> m & 1)
+            guardar_um(m, p + 8 + m * 56);
+}
+/* 0 sem efeito; 1 e 2 resistencia (antes, dentro); 3 a 5 arma (antes, apertando, disparou); 6 e 7 vibracao */
+static uint32_t estado_efeito(int m)
+{
+    static uint32_t antes[2];
+    static int ditos;
+    fan_controle c;
+    fan_controle_at(m, 0, &c);
+    const uint32_t em = c.gatilho * 10u / 256;
+    const int chegou = c.gatilho && em >= s_efeito[m].de;
+    uint32_t e = 0;
+    switch (s_efeito[m].modo) {
+    case 1: case 4: case 5: e = chegou ? 2 : 1; break;
+    case 2: e = !chegou ? 3 : em < s_efeito[m].ate ? 4 : 5; break;
+    case 3: case 6: e = chegou ? 7 : 6; break;
+    }
+    if (e != antes[m] && ditos++ < 100)
+        fan_host_log("gatilho: lado %d, estado %u -> %u", m, antes[m], e);
+    antes[m] = e;
+    return e;
+}
+static int h_scePadVrControllerGetTriggerEffectStates(int esq, int dir, uint32_t *o)
+{
+    static int dito;
+    if (!dito++)
+        fan_host_log("gatilho: o jogo pergunta o estado dos dois (0x%x 0x%x)", (unsigned)esq, (unsigned)dir);
+    if ((!nosso(esq) && !nosso(dir)) || !o)
+        return FAN_ERROR;
+    o[0] = estado_efeito(0);
+    o[1] = estado_efeito(1);
+    return 0;
+}
+/* a mesma pergunta pelo outro nome: ha jogo que a faz com os dois controles, ha jogo que a faz com um */
+static int h_scePadVrControllerGetTriggerEffectState(uint64_t h, uint64_t b, uint64_t c, uint64_t d, uint64_t f, uint64_t g)
+{
+    if (nosso((int)h) && nosso((int)b) && c)
+        return h_scePadVrControllerGetTriggerEffectStates((int)h, (int)b, (uint32_t *)c);
+    if (nosso((int)h) && b > 0xffffffffu) {
+        *(uint32_t *)b = estado_efeito((int)h - FAN_PAD_HANDLE);
+        return 0;
+    }
+    return r_scePadVrControllerGetTriggerEffectState(h, b, c, d, f, g);
+}
+static int h_scePadVrControllerSetTriggerEffects(int esq, int dir, const void *p)
+{
+    if (!nosso(esq) && !nosso(dir))
+        return FAN_ERROR;
+    guardar_efeito(p);
+    return 0;
+}
 
 /* -- A vibracao do jogo como som ----------------------------------------------------
  * O Beat Saber nunca chama scePadVrControllerSetVibration: a vibracao rica dos controles do PS5 vai
@@ -636,7 +749,21 @@ static int h_scePadGetHandle(int u, int t, int i)
     return t == 3 || t == 4 ? FAN_PAD_HANDLE + t - 3 : r_scePadGetHandle(u, t, i);
 }
 static int h_scePadClose(int h) { return nosso(h) ? 0 : r_scePadClose(h); }
-static int h_scePadVrControllerSetTriggerEffect(int h, const void *p) { (void)p; return nosso(h) ? 0 : FAN_ERROR; }
+static int h_scePadVrControllerSetTriggerEffect(int h, uint64_t b, const void *c)
+{
+    static int dito;
+    if (!nosso(h))
+        return FAN_ERROR;
+    const uint8_t *p = b > 0xffffffffu ? (const uint8_t *)b : nosso((int)b) ? c : NULL;
+    if (p && dito < 6) {
+        uint32_t w[6];
+        memcpy(w, p, 8), memcpy(w + 2, p + 8, 8), memcpy(w + 4, p + 64, 8);
+        fan_host_log("gatilho: SetTriggerEffect 0x%x (%d): %08x %08x %08x %08x %08x %08x", (unsigned)h, dito++, w[0], w[1], w[2], w[3], w[4], w[5]);
+    }
+    if (p)                               /* no singular vem so o comando, sem a mascara dos lados (medido no HITMAN) */
+        guardar_um(h - FAN_PAD_HANDLE, p);
+    return 0;
+}
 
 /* -- O relogio do headset ------------------------------------------------------------
  * O jogo segue os avisos "tela pronta" (vblank) e "imagem trocada" (flip) da porta do headset. Antes eles
@@ -839,8 +966,10 @@ static int h_sceVideoOutRegisterBuffers2(int h, int c, int i, void *b, int n, vo
         return rc;
     }
     const int rc = fan_sceVideoOutRegisterBuffers2(h, c, i, b, n, a, k, o);
-    if (rc == 0)
+    if (rc == 0) {
+        __atomic_store_n(&s_jogo_registrou, 1, __ATOMIC_RELAXED);
         esp_registrar(i, b, n);
+    }
     return rc;
 }
 static int h_sceVideoOutUnregisterBuffers(int h, int c)
@@ -1114,6 +1243,9 @@ static int h_sceVideoOutGetVblankStatus(int h, void *o)
     const unsigned np = __atomic_fetch_add(&pedidos, 1, __ATOMIC_RELAXED);
     if (np == 0 || np == 300 || np == 3000)
         medir_unidade();
+    /* So perguntar tambem liga o relogio: o HITMAN nao espera batida nem pede aviso. Com a hora sempre em 0, o prazo dele
+     * (hora da batida + 16,7 ms) ja nascia vencido, e ele pintava todo quadro de preto. */
+    ritmo_ligar();
     const uint64_t us = s_ritmo.batida_us, tsc = s_ritmo.batida_tsc;
     const uint64_t r[4] = {s_ritmo.batidas, us, tsc, marca_de(us, tsc)};   /* contagem, hora, tsc, 0x18: a hora da batida */
     memcpy(o, r, sizeof r);
@@ -1481,11 +1613,12 @@ static const struct { const char *nid, *nome; void *f; void **real; } k_trocas[]
     H(scePadGetControllerInformation), H(scePadGetExtControllerInformation), H(scePadDeviceClassGetExtendedInformation), H(scePadIsValidHandle),
     H(scePadSetVibration), H(scePadSetVibrationMode), H(scePadSetTriggerEffect), H(scePadGetTriggerEffectState),
     H(scePadSetLightBar), H(scePadResetLightBar), H(scePadSetMotionSensorState), H(scePadSetTiltCorrectionState),
-    H(scePadSetAngularVelocityDeadbandState), H(scePadResetOrientation), H(scePadVrControllerRead), H(scePadVrControllerReadCombinedState),
+    H(scePadSetAngularVelocityDeadbandState), H(scePadResetOrientation), H(scePadVrControllerRead), F(scePadVrControllerReadCombinedState),
     F(scePadVrControllerGetDeviceInformation), H(scePadVrControllerGetTriggerEffectState),
     H(scePadOpen), H(scePadGetHandle), H(scePadClose), F(scePadVrControllerReadState),
     H(sceAudioOutOpen), H(sceAudioOut2PortCreate), H(sceAudioOut2PortSetAttributes),
     F(scePadVrControllerSetVibrationMode), F(scePadVrControllerSetVibration), HV(scePadVrControllerSetTriggerEffect),
+    HV(scePadVrControllerSetTriggerEffects), HV(scePadVrControllerGetTriggerEffectStates),
     H(sceVideoOutOpen), H(sceVideoOutClose), H(sceVideoOutRegisterBuffers2), H(sceVideoOutUnregisterBuffers),
     H(sceVideoOutSubmitFlip), H(sceVideoOutConfigureOutput), H(sceVideoOutGetFlipStatus), H(sceVideoOutIsFlipPending),
     H(sceVideoOutSetFlipRate), H(sceVideoOutWaitVblank), H(sceVideoOutGetVblankStatus), H(sceVideoOutGetOutputStatus),

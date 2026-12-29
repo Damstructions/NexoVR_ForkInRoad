@@ -195,6 +195,13 @@ static int init() {
         pagertab_addr = KERNEL_ADDRESS_DATA_BASE + 0xE03910;
         break;
 
+    /* 14.42: offset da tabela do pager vindo do fork SwitchPr0/NexoVR-14.42.
+     * NAO testado por nos (nosso console e 13.60). So roda em 14.42; se o
+     * offset estiver errado, derruba o console desse firmware (reinicio). */
+    case 0x1442:
+        pagertab_addr = KERNEL_ADDRESS_DATA_BASE + 0x28D9EA0;
+        break;
+
     default:
         return ENOSYS;
     }

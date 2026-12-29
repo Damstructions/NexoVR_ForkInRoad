@@ -298,6 +298,31 @@ int fan_sceHmd2ReprojectionDisableVrMode(void)
 static int s_folga_extra;
 static int s_vaga_dada, s_vaga_seg, s_vaga_justas, s_vaga_mais;
 static uint64_t s_vaga_de;
+/* O HITMAN numera os quadros de 4 em 4: sem descobrir o passo, dois quadros em andamento contavam como oito, e o freio
+ * da fila (abaixo) agia a toa. O passo e o menor avanco visto nas ultimas 64 vezes. Com s_lock. */
+static uint64_t s_passo = 1;
+static void medir_passo(uint64_t quadro)
+{
+    static uint64_t antes, menor;
+    static int n, iguais;
+    const uint64_t d = quadro - antes;
+    antes = quadro;
+    if (d < 1 || d > 64)
+        return;
+    if (!menor || d < menor)
+        menor = d, iguais = 0;
+    iguais += d == menor;
+    if (++n < 64)
+        return;
+    /* um pulo solto nao muda o passo (o HITMAN da um de 1 em 1 ao carregar a fase): tem de ser a maioria */
+    if (iguais < 32)
+        menor = s_passo;
+    if (menor != s_passo)
+        fan_host_log("ritmo: o jogo numera os quadros de %llu em %llu", (unsigned long long)menor, (unsigned long long)menor), s_folga_extra = 0;
+    s_passo = menor;
+    menor = 0;
+    n = iguais = 0;
+}
 
 int fan_sceHmd2ReprojectionBeginFrame(uint64_t frame)
 {
@@ -315,7 +340,9 @@ int fan_sceHmd2ReprojectionBeginFrame(uint64_t frame)
          * Sem isto, um tranco (carregar a fase) deixava ~12 quadros presos entre comecar e trocar, para sempre:
          * a imagem saia ~140 ms depois da pose (Paint the Town Red, No Man's Sky). Vale para qualquer jogo. */
         const uint64_t trocado = s.ultimo.quadro;
-        const int na_frente = trocado && frame > trocado && frame - trocado < 1000 ? (int)(frame - trocado) : 0;
+        if (volta == 0)
+            medir_passo(frame);
+        const int na_frente = trocado && frame > trocado && frame - trocado < 1000 * s_passo ? (int)((frame - trocado) / s_passo) : 0;
         if (volta == 0 && na_frente) {
             s.st.folga_soma += (uint64_t)na_frente;
             s.st.folga_n++;
@@ -493,9 +520,10 @@ int fan_sceHmd2ReprojectionSetParam(uint32_t buffer, uint64_t frame, const void 
         q->num_mundo = camada[0x04];
         q->num_cima = cima ? cima[0x04] : 0xff;
         q->plana = plana != NULL;
-        if (plana) {                 /* a tela plana fica parada no ar, como no PS VR2: 16:9, +-42 graus de largura, virada
+        if (plana) {                 /* a tela plana fica parada no ar, como no PS VR2: 16:9, +-35 graus de largura (com 42 as pontas
+                                      * passavam da vista do lado do nariz: o Quest 3 ve ~40 ali, e um canto aparecia num olho so), virada
                                       * para a frente do centro (centralizar a traz de volta); so a posicao segue a cabeca */
-            static const float campo[4] = {0.9f, 0.9f, 0.506f, 0.506f};
+            static const float campo[4] = {0.7f, 0.7f, 0.394f, 0.394f};
             fan_pose p;
             fan_pose_at(q->previsto, &p);
             memcpy(q->tan[0], campo, 16);
@@ -574,14 +602,16 @@ int fan_sceHmd2ReprojectionSetParam(uint32_t buffer, uint64_t frame, const void 
      * +0x34 largura e altura em metros, +0x3c posicao x, y, z, +0x48 giro. Vai pelo caminho da camada de cima: de
      * cada olho, o painel ocupa um "campo de visao" (as tangentes das bordas), como uma segunda camada de mundo.
      * So um por quadro (o ultimo e o que fica por cima); com o painel de lado o desenho sai reto (aproximado). */
-    if (ok && camada && camadas > 0 && !cima && !plana) {
+    if (ok && camada && camadas > 0 && !plana) {
         fan_quadro *q = &s.param[frame % FRAME_SLOTS];
         const uint8_t *todas, *painel = NULL;
         memcpy(&todas, param, sizeof todas);
         for (int i = 0; i < camadas && i < 8; i++)
             if (todas[i * 0x148] == 0x11)
                 painel = todas + i * 0x148;
-        q->painel = 0;
+        q->painel = q->aviso = 0;
+        /* com camada de cima (o HITMAN manda as tres), o painel vai por cima dela: aviso, tan3 e recorte3 */
+        float (*ta)[4] = cima ? q->tan3 : q->tan2, (*re)[4] = cima ? q->recorte3 : q->recorte2;
         if (painel) {
             uint32_t u[12];              /* 1 numero, 2..3 textura, 8..11 recorte */
             float f[9];                  /* largura, altura, x, y, z, giro x y z w */
@@ -599,22 +629,25 @@ int fan_sceHmd2ReprojectionSetParam(uint32_t buffer, uint64_t frame, const void 
             if (d > 0.05f && d < 100.0f && f[0] > 0.01f && f[1] > 0.01f && u[2] && u[3] && u[8] && u[9]) {
                 for (int e = 0; e < 2; e++) {
                     const float ex = e ? 0.0315f : -0.0315f;     /* o olho, a meio caminho entre os dois para cada lado */
-                    q->tan2[e][0] = (ex - (f[2] - f[0] * 0.5f)) / d;
-                    q->tan2[e][1] = ((f[2] + f[0] * 0.5f) - ex) / d;
-                    q->tan2[e][2] = (f[3] + f[1] * 0.5f) / d;
-                    q->tan2[e][3] = -(f[3] - f[1] * 0.5f) / d;
-                    q->recorte2[e][0] = (float)u[10] / (float)u[2];
-                    q->recorte2[e][1] = (float)u[11] / (float)u[3];
-                    q->recorte2[e][2] = (float)u[8] / (float)u[2];
-                    q->recorte2[e][3] = (float)u[9] / (float)u[3];
+                    ta[e][0] = (ex - (f[2] - f[0] * 0.5f)) / d;
+                    ta[e][1] = ((f[2] + f[0] * 0.5f) - ex) / d;
+                    ta[e][2] = (f[3] + f[1] * 0.5f) / d;
+                    ta[e][3] = -(f[3] - f[1] * 0.5f) / d;
+                    re[e][0] = (float)u[10] / (float)u[2];
+                    re[e][1] = (float)u[11] / (float)u[3];
+                    re[e][2] = (float)u[8] / (float)u[2];
+                    re[e][3] = (float)u[9] / (float)u[3];
                 }
-                q->num_cima = (uint8_t)u[1];
                 /* +0x30, do proprio jogo: 1 = cor ja multiplicada pelo alfa, 0 = cor inteira, 2 = sem transparencia */
-                q->painel = painel[0x30] == 1 ? 1 : painel[0x30] == 0 ? 2 : 3;
+                const uint8_t alfa = painel[0x30] == 1 ? 1 : painel[0x30] == 0 ? 2 : 3;
+                if (cima)
+                    q->num_aviso = (uint8_t)u[1], q->aviso = alfa;
+                else
+                    q->num_cima = (uint8_t)u[1], q->painel = alfa;
             }
         }
     } else if (ok && camada && camadas > 0)
-        s.param[frame % FRAME_SLOTS].painel = 0;
+        s.param[frame % FRAME_SLOTS].painel = s.param[frame % FRAME_SLOTS].aviso = 0;
     pthread_mutex_unlock(&s_lock);
     return ok ? 0 : refuse("SetParam: quadro que nao foi comecado");
 }
@@ -917,6 +950,22 @@ int fan_scePadOpen(int user, int type, int index, const void *param)
 
 static int lado_de(int handle) { return handle == FAN_PAD_HANDLE ? 0 : handle == FAN_PAD_HANDLE + 1 ? 1 : -1; }
 
+/* O giro e os sensores de um controle, como o Sense os da (Othervisor, de bps2414, GPL-3.0-or-later,
+ * github.com/bps2414/othervisor, ps5/libraries/hooks.c e stream_pad.c): aceleracao (1 g para cima, visto do controle),
+ * velocidade de giro (idem) e a orientacao. Sem eles o jogo via um controle caido e sem giro. */
+static void sensores(const fan_controle *c, uint8_t *acel, uint8_t *vel, uint8_t *giro)
+{
+    const float volta[4] = {-c->quat[0], -c->quat[1], -c->quat[2], c->quat[3]}, cima[3] = {0, 1, 0};
+    float a[3], g[3];
+    fan_qrot(volta, cima, a);
+    fan_qrot(volta, c->ang_vel, g);
+    memcpy(acel, a, 12);
+    memcpy(vel, g, 12);
+    memcpy(giro, c->quat, 16);
+}
+/* quanto o dedo esta perto: 255 no gatilho ou no aperto encostado */
+static uint8_t perto(const fan_controle *c, uint32_t bits) { return c->gatilho && (bits & (FAN_BT_L2 | FAN_BT_R2)) ? 255 : (c->toques | c->botoes) & bits ? 255 : 0; }
+
 /* 0x68 bytes: 0 botoes, 4 e 5 analogico, 8 e 9 gatilhos, 0xc toques, 0x40 ligado */
 int fan_scePadVrControllerReadState(int handle, void *state)
 {
@@ -941,6 +990,41 @@ int fan_scePadVrControllerReadState(int handle, void *state)
             fan_host_log("botoes: %s 0x%x -> 0x%x (ligado %d)", lado ? "direito" : "esquerdo", antes[lado], c.botoes, c.conectado);
         }
         antes[lado] = c.botoes;
+    }
+    return 0;
+}
+
+/* Os dois controles de uma vez, 0x80 bytes: 0 botoes dos dois juntos, 4 e 5 analogico esquerdo, 8 e 9 o direito,
+ * 0xc e 0xd gatilhos, 0x10 toques, 0x70 e 0x71 ligados. Tirado de como o HITMAN World of Assassination le a resposta
+ * (eboot 01.038: a chamada em 0xf17996, com o buffer em +0x360 e o proximo em +0x3e0; "ligados" em 0xf178ae). */
+int fan_scePadVrControllerReadCombinedState(int esq, int dir, void *state)
+{
+    FIRST("PadVrControllerReadCombinedState");
+    if (lado_de(esq) != 0 || lado_de(dir) != 1 || !state)
+        return refuse("ReadCombinedState: handles ou ponteiro");
+    fan_controle c[2];
+    uint8_t *r = state;
+    memset(r, 0, 0x80);
+    for (int i = 0; i < 2; i++) {
+        fan_controle_at(i, 0, &c[i]);
+        r[4 + 4 * i] = c[i].stick[0];
+        r[5 + 4 * i] = c[i].stick[1];
+        r[0x0c + i] = c[i].gatilho;
+        r[0x14 + i] = perto(&c[i], i ? FAN_BT_R2 : FAN_BT_L2);
+        r[0x16 + i] = perto(&c[i], i ? FAN_BT_R1 : FAN_BT_L1);
+        sensores(&c[i], r + 0x18 + 12 * i, r + 0x30 + 12 * i, r + 0x48 + 16 * i);
+        r[0x70 + i] = r[0x72 + i] = c[i].conectado != 0;
+    }
+    const uint64_t agora_us = fan_host_now_us();
+    memcpy(r + 0x68, &agora_us, 8);
+    const uint32_t botoes = c[0].botoes | c[1].botoes, toques = c[0].toques | c[1].toques | botoes;   /* quem aperta encosta */
+    memcpy(r, &botoes, 4);
+    memcpy(r + 0x10, &toques, 4);
+    {
+        static uint32_t antes, ditos;
+        const uint32_t agora = botoes | (uint32_t)(r[0x70] | r[0x71] << 1) << 30;
+        if (__atomic_exchange_n(&antes, agora, __ATOMIC_RELAXED) != agora && __atomic_fetch_add(&ditos, 1, __ATOMIC_RELAXED) < 300)
+            fan_host_log("botoes: os dois 0x%x (ligados: esquerdo %d, direito %d) analogicos %d %d / %d %d", botoes, r[0x70], r[0x71], r[4], r[5], r[8], r[9]);
     }
     return 0;
 }

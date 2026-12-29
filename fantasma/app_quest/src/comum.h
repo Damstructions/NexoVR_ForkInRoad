@@ -18,8 +18,8 @@ void diario_anexar(const uint8_t *d, uint32_t n);   /* o registro do PS5, no fim
 #define LOGI(...) diario(ANDROID_LOG_INFO, __VA_ARGS__)
 #define LOGW(...) diario(ANDROID_LOG_WARN, __VA_ARGS__)
 
-#define APP_CODIGO 102          /* o mesmo android:versionCode do manifesto */
-#define APP_VERSAO "1.0.2"
+#define APP_CODIGO 103          /* o mesmo android:versionCode do manifesto */
+#define APP_VERSAO "1.0.3"
 
 /* portas, iguais as da ponte */
 #define PORTA_CONTROLE 47360   /* UDP e TCP: o residente do PS5 liga (cabeca, maos, FANQ) */

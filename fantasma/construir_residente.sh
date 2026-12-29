@@ -5,6 +5,8 @@
 # build/NexoVR-PS5.elf (o payload que o coloca la). Nao fala com o console.
 set -euo pipefail
 cd "$(dirname "$0")"
+# MEDIR_COD coloca o codificador de video no modulo; sem ele o Quest nunca recebe imagem. MEDIR_COD= (vazio) tira, so para prova.
+MEDIR_COD="${MEDIR_COD-1}"
 S="${PS5_PAYLOAD_SDK:-D:/LPZ/toolchain/ps5-payload-sdk}"
 LLVM="/c/Program Files/LLVM/bin"
 W() { MSYS_NO_PATHCONV=1 wsl -d Ubuntu-24.04 -- "$@"; }

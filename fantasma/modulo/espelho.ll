@@ -109,7 +109,11 @@ faixa:
   %bit = lshr i32 %mask, %k2
   %b1 = and i32 %bit, 1
   %aceso = icmp ne i32 %b1, 0
-  %emcima = icmp ult i32 %y, %faixa_n
+  ; o codigo ocupa so 7/10 da altura da faixa: a leitura do app na primeira linha da imagem mistura a de cima, e as
+  ; casas brancas vazavam para a vista, esticadas acima da imagem do olho esquerdo (o app le no meio da faixa)
+  %y10 = mul i32 %y, 10
+  %f7 = mul i32 %faixa_n, 7
+  %emcima = icmp ult i32 %y10, %f7
   %naslinha = icmp ult i32 %k, 12
   %a1 = and i1 %aceso, %emcima
   %a2 = and i1 %a1, %naslinha
@@ -237,9 +241,73 @@ cima:
   %cm = fadd <4 x float> %cdo, %cmix
   br label %junta
 junta:
-  %cf = phi <4 x float> [ %c, %olho ], [ %cm, %cima ]
+  %cf0 = phi <4 x float> [ %c, %olho ], [ %cm, %cima ]
   ; diagnostico (palavra 129 != 0): olho esquerdo so o mundo, direito so a camada de cima
   %co2 = phi <4 x float> [ zeroinitializer, %olho ], [ %cdo, %cima ]
+  %pav = getelementptr i32, ptr addrspace(4) %t, i32 232
+  %av = load i32, ptr addrspace(4) %pav, align 4
+  %temav = icmp ne i32 %av, 0
+  br i1 %temav, label %aviso, label %fecho
+aviso:
+  ; o painel preso ao rosto, por cima de tudo (palavras 208..232 de espelho.c); 1 = cor ja multiplicada pelo alfa
+  %afx = fadd float %fx0, 0.5
+  %afy = fadd float %fy0, 0.5
+  %agx = fdiv float %afx, %folarg
+  %agy = fdiv float %afy, %foalt
+  %amu = call float @mapa(float %agx, i32 %ix, ptr addrspace(4) %t)
+  %amv = call float @mapa(float %agy, i32 %iy, ptr addrspace(4) %t)
+  %ae8 = mul i32 %e, 8
+  %aib = add i32 %ae8, 216
+  %ap0 = getelementptr i32, ptr addrspace(4) %t, i32 %aib
+  %ap1 = getelementptr float, ptr addrspace(4) %ap0, i32 1
+  %ap2 = getelementptr float, ptr addrspace(4) %ap0, i32 2
+  %ap3 = getelementptr float, ptr addrspace(4) %ap0, i32 3
+  %ap4 = getelementptr float, ptr addrspace(4) %ap0, i32 4
+  %ap5 = getelementptr float, ptr addrspace(4) %ap0, i32 5
+  %ap6 = getelementptr float, ptr addrspace(4) %ap0, i32 6
+  %ap7 = getelementptr float, ptr addrspace(4) %ap0, i32 7
+  %a0 = load float, ptr addrspace(4) %ap0, align 4
+  %a1v = load float, ptr addrspace(4) %ap1, align 4
+  %a2v = load float, ptr addrspace(4) %ap2, align 4
+  %a3v = load float, ptr addrspace(4) %ap3, align 4
+  %a4v = load float, ptr addrspace(4) %ap4, align 4
+  %a5v = load float, ptr addrspace(4) %ap5, align 4
+  %a6v = load float, ptr addrspace(4) %ap6, align 4
+  %a7v = load float, ptr addrspace(4) %ap7, align 4
+  %amx = fmul float %amu, %a6v
+  %amy = fmul float %amv, %a7v
+  %arx = fadd float %a4v, %amx
+  %ary = fadd float %a5v, %amy
+  %atx = fmul float %arx, %a2v
+  %aty = fmul float %ary, %a3v
+  %au = fadd float %a0, %atx
+  %avv = fadd float %a1v, %aty
+  %ac = call <4 x float> @amostra(i32 4, float %au, float %avv, ptr addrspace(4) %t)
+  %aa = extractelement <4 x float> %ac, i32 3
+  %aopaco = icmp eq i32 %av, 3
+  %areto = icmp eq i32 %av, 2
+  %aa0 = select i1 %aopaco, float 1.0, float %aa
+  %afat = select i1 %areto, float %aa, float 1.0
+  %ad1 = fcmp oge float %arx, 0.0
+  %ad2 = fcmp ole float %arx, 1.0
+  %ad3 = fcmp oge float %ary, 0.0
+  %ad4 = fcmp ole float %ary, 1.0
+  %ad12 = and i1 %ad1, %ad2
+  %ad34 = and i1 %ad3, %ad4
+  %adentro = and i1 %ad12, %ad34
+  %aal = select i1 %adentro, float %aa0, float 0.0
+  %afz = select i1 %adentro, float %afat, float 0.0
+  %aum = fsub float 1.0, %aal
+  %aumv0 = insertelement <4 x float> undef, float %aum, i32 0
+  %aumv = shufflevector <4 x float> %aumv0, <4 x float> undef, <4 x i32> zeroinitializer
+  %afzv0 = insertelement <4 x float> undef, float %afz, i32 0
+  %afzv = shufflevector <4 x float> %afzv0, <4 x float> undef, <4 x i32> zeroinitializer
+  %afundo = fmul <4 x float> %cf0, %aumv
+  %afrente = fmul <4 x float> %ac, %afzv
+  %acm = fadd <4 x float> %afrente, %afundo
+  br label %fecho
+fecho:
+  %cf = phi <4 x float> [ %cf0, %junta ], [ %acm, %aviso ]
   %psep = getelementptr i32, ptr addrspace(4) %t, i32 129
   %sep = load i32, ptr addrspace(4) %psep, align 4
   %sepb = icmp ne i32 %sep, 0

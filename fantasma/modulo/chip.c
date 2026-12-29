@@ -258,6 +258,7 @@ _Static_assert(sizeof(v_receita) == 0x38 && sizeof(v_config) == 0x68 && sizeof(v
 static struct {
     void *v;
     int partiu, preso, mapeada, desenhou, hevc;
+    unsigned lentas;                          /* medias acima da batida, seguidas */
     unsigned vistos;                          /* a conta do tempo por quadro */
     uint64_t soma;
     unsigned w, h, passo;
@@ -726,13 +727,22 @@ int chip_comprimir(const uint8_t *i420, int chave, uint32_t kbps, void (*dividir
         s_quebrou = 1;
         return -1;
     }
-    {   /* cabe na batida? media de 180 quadros, depois dos 60 primeiros (abertura) */
+    {   /* cabe na batida? media de 180 quadros, depois dos 60 primeiros (abertura). Tres medias lentas seguidas (9 s a 60):
+         * um carregamento do jogo passa do limite uma vez so (15,85 e 16,11 ms no HITMAN, que em 4K leva 12) e a imagem
+         * ficava menor ate o fim da partida. */
         if (++g.vistos > 60)
             g.soma += fan_host_now_us() - t0;
         if (g.vistos == 240) {
-            if (g.soma / 180 > FAN_FRAME_US * 95u / 100u && g.w > 2560) {
-                fan_host_log("chip: %ux%u leva %llu us por quadro; menor", g.w, g.h, (unsigned long long)(g.soma / 180));
-                s_lento = 1;
+            if (g.soma / 180 <= FAN_FRAME_US * 95u / 100u || g.w <= 2560)
+                g.lentas = 0;
+            else {
+                const int chega = ++g.lentas >= 3;
+                fan_host_log("chip: %ux%u leva %llu us por quadro; %s", g.w, g.h, (unsigned long long)(g.soma / 180),
+                             chega ? "menor" : "espero para ver se passa");
+                if (chega) {
+                    g.lentas = 0;
+                    s_lento = 1;
+                }
             }
             g.vistos = 60;
             g.soma = 0;

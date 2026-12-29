@@ -26,6 +26,9 @@ gcc -std=gnu11 -Wall -Wextra -fsanitize=address,undefined -O1 -g teste_vr1.c -o 
 sed 's/\r$//' ../vr1/ghost/ps4/payload/main.c | sed -n '/^static struct sockaddr_in ctl_addr(/,/^}/p;/^static void \*nexo_porta(/,/^}/p' > ../build/porta_real.inc
 gcc -std=gnu11 -Wall -Wextra -fsanitize=address,undefined -O1 -g teste_vr1_porta.c -o ../build/testes/teste_vr1_porta -lpthread
 ../build/testes/teste_vr1_porta
+gcc -std=gnu11 -Wall -Wextra -fsanitize=address,undefined -O1 -g teste_saltos.c -o ../build/testes/teste_saltos
+gcc -O1 -fPIC -shared -fcf-protection=none -Wl,-z,lazy -Wl,-z,norelro teste_cabeca.c ../src/cabeca.c -o ../build/testes/saltos_reais.so
+../build/testes/teste_saltos ../build/testes/saltos_reais.so
 sh ./rodar_religar.sh
 gcc -std=gnu11 -Wall -Wextra -fsanitize=address,undefined -O1 -g -Ifalso_android teste_relatorio.c -o ../build/testes/teste_relatorio -lpthread
 ../build/testes/teste_relatorio

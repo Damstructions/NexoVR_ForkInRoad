@@ -78,8 +78,9 @@ static inline const char *car_preparar(const uint8_t *elf, uint64_t base, car_mo
 static inline void *car_na_copia(const car_modulo *m, uint64_t endereco) { return m->copia + (endereco - m->base); }
 
 /* -- a tabela de importacao --------------------------------------------------- */
-/* lib: o numero da biblioteca de onde vem, que so vale dentro do mesmo programa (base) */
-typedef struct { char nid[12], lib[8]; uint64_t vaga, base; } car_vaga;
+/* lib: o numero da biblioteca de onde vem, que so vale dentro do mesmo programa (base); num: a posicao na tabela dos
+ * saltos (saltos.h), -1 se a funcao nao e chamada por salto */
+typedef struct { char nid[12], lib[8]; uint64_t vaga, base; int32_t num; } car_vaga;
 typedef struct { car_vaga *v; size_t n, cabem; } car_lista;
 
 /* Junta as vagas de uma tabela de relocacoes. Os compiladores livres poem as
@@ -127,6 +128,7 @@ static inline int car_vagas(car_lista *l, uint64_t base, const uint8_t *sym, siz
             l->v[l->n].lib[d] = nome[c + 1 + d];
         l->v[l->n].lib[d] = 0;
         l->v[l->n].base = base;
+        l->v[l->n].num = tipo == CAR_JUMP_SLOT ? (int32_t)k : -1;
         l->v[l->n++].vaga = base + r.r_offset;
         n++;
     }

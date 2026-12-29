@@ -516,6 +516,12 @@ static int is_game_module(uint64_t handle, const char *path) {
   return handle == 0 || strstr(path, "app0") != NULL;
 }
 
+/* Where the eboot is loaded. Almost always 0x400000, but some games load it elsewhere on every
+ * start (Danganronpa VR: 0x12fec000, 0x3e0ac000...), and then a breakpoint at 0x400000 + entry
+ * misses and the image is never caught. The module record's base is trusted only when nothing is
+ * mapped at 0x400000 (issue #17), because for most games that field is not usable for the eboot. */
+static uint64_t g_eboot_base = EBOOT_BASE;
+
 static int add_module_imports(uint64_t handle, uint64_t mapbase, uint64_t dynsec) {
   uint64_t s[0x60 / 8];
   if ((dynsec >> 48) != 0xffff || kernel_copyout(dynsec, s, sizeof s) != 0)
@@ -549,7 +555,7 @@ static int add_module_imports(uint64_t handle, uint64_t mapbase, uint64_t dynsec
       struct import_slot *e = &g_slots[g_nslots++];
       memset(e->nid, 0, sizeof e->nid);
       memcpy(e->nid, name, len);
-      e->slot = (handle == 0 ? EBOOT_BASE : mapbase) + r->r_offset;
+      e->slot = (handle == 0 ? g_eboot_base : mapbase) + r->r_offset;
       e->module = (uint32_t)handle;
     }
     rc = 0;
@@ -583,6 +589,16 @@ static int read_game_imports(pid_t pid) {
     if (pathp)
       kernel_copyout(pathp, path, sizeof path - 1);
     if (is_game_module(handle, path)) {
+      if (handle == 0) {
+        uint64_t es = 0, ee = 0;
+        unsigned ep = 0;
+        int at0 = pt_vm_entry_at(pid, EBOOT_BASE, &es, &ee, &ep) == 0 && ee > EBOOT_BASE &&
+                  ee - EBOOT_BASE < 0x20000000;
+        g_eboot_base = at0 || !mapbase ? EBOOT_BASE : mapbase;
+        if (!at0 && mapbase && g_logged_proc != (uint64_t)proc)
+          say("eboot not mapped at 0x%lx: using the module record base 0x%lx",
+              (unsigned long)EBOOT_BASE, (unsigned long)mapbase);
+      }
       if (strstr(path, "Il2CppUserAssemblies"))
         g_il2cpp_base = mapbase;
       if (add_module_imports(handle, mapbase, dynsec) == 0) {
@@ -594,7 +610,7 @@ static int read_game_imports(pid_t pid) {
         say("game module %lu %s: base 0x%lx text 0x%lx", (unsigned long)handle, path,
             (unsigned long)mapbase, (unsigned long)textsize);
       if (g_ntext < 32) {
-        uint64_t b = handle == 0 ? EBOOT_BASE : mapbase;
+        uint64_t b = handle == 0 ? g_eboot_base : mapbase;
         g_text[g_ntext].base = b, g_text[g_ntext].end = b + textsize;
         g_text[g_ntext].handle = (uint32_t)handle;
         g_ntext++;
@@ -614,13 +630,13 @@ static uint64_t g_eboot_end;
 static void find_eboot_text(pid_t pid) {
   uint64_t start = 0, end = 0;
   unsigned prot = 0;
-  if (pt_vm_entry_at(pid, EBOOT_BASE, &start, &end, &prot) == 0 && end > EBOOT_BASE &&
-      end - EBOOT_BASE < 0x20000000) {
+  if (pt_vm_entry_at(pid, g_eboot_base, &start, &end, &prot) == 0 && end > g_eboot_base &&
+      end - g_eboot_base < 0x20000000) {
     g_eboot_end = end;
     say("eboot code 0x%lx-0x%lx (prot 0x%x)", (unsigned long)start, (unsigned long)end, prot);
   } else {
-    g_eboot_end = EBOOT_BASE + 0x4000000; /* 64 MB: far below the libraries at 0x800000000 */
-    say("eboot code range not readable: assuming 0x%lx-0x%lx", (unsigned long)EBOOT_BASE,
+    g_eboot_end = g_eboot_base + 0x4000000; /* 64 MB: far below the libraries at 0x800000000 */
+    say("eboot code range not readable: assuming 0x%lx-0x%lx", (unsigned long)g_eboot_base,
         (unsigned long)g_eboot_end);
   }
 }
@@ -2168,7 +2184,7 @@ static uint64_t eboot_entry(void) {
     if (ph->p_type == PT_LOAD && ph->p_vaddr < lo)
       lo = ph->p_vaddr;
   }
-  return lo == ~0ull ? 0 : EBOOT_BASE + eh->e_entry - lo;
+  return lo == ~0ull ? 0 : g_eboot_base + eh->e_entry - lo;
 }
 
 /* Memory imports of every game module, trapped from the first attach: a game whose own malloc
@@ -2432,7 +2448,7 @@ static void engine_patch(pid_t pid) {
   }
   if (!g_eboot_end)
     find_eboot_text(pid);
-  size_t size = g_eboot_end > EBOOT_BASE ? g_eboot_end - EBOOT_BASE : 0;
+  size_t size = g_eboot_end > g_eboot_base ? g_eboot_end - g_eboot_base : 0;
   uint8_t *b = size && size <= 0x20000000 ? malloc(size) : NULL;
   if (!b) {
     say("render size: no copy of the game's code (%zu bytes)", size);
@@ -2440,13 +2456,13 @@ static void engine_patch(pid_t pid) {
   }
   for (size_t at = 0; at < size; at += 4 << 20) {
     size_t n = size - at < (4u << 20) ? size - at : 4u << 20;
-    if (kernel_proc_copyout(pid, EBOOT_BASE + at, b + at, n) != 0) {
-      say("render size: the game's code at 0x%lx can't be read", (unsigned long)(EBOOT_BASE + at));
+    if (kernel_proc_copyout(pid, g_eboot_base + at, b + at, n) != 0) {
+      say("render size: the game's code at 0x%lx can't be read", (unsigned long)(g_eboot_base + at));
       free(b);
       return;
     }
   }
-  struct es_mem m = {b, EBOOT_BASE, size};
+  struct es_mem m = {b, g_eboot_base, size};
   engine_find(pid, &m);
   /* the player's own "Picture size" for this game (vr.ini `drawn`) comes before all of the above: Unity's through the
    * stub, Unreal's in the agent (graphics.c) */
@@ -2686,7 +2702,7 @@ static int game_code_at(pid_t pid, uint64_t addr) {
     if (kernel_copyout(obj, o, sizeof o) != 0)
       return 0;
     uint64_t next = *(uint64_t *)&o[0], pathp = *(uint64_t *)&o[8];
-    uint64_t handle = *(uint64_t *)&o[0x28], base = handle == 0 ? EBOOT_BASE : *(uint64_t *)&o[0x30];
+    uint64_t handle = *(uint64_t *)&o[0x28], base = handle == 0 ? g_eboot_base : *(uint64_t *)&o[0x30];
     if (base <= addr && base >= best) {
       char path[256] = {0};
       if (pathp)
@@ -3088,7 +3104,11 @@ static void dmem_learn(void) {
  * while after the kernel's block: as the agent's log stops growing, the kernel log is read for one about this game,
  * 150 ms into the silence and then five times a second (once a second after 5 s: some games just say little). */
 #define LOOK_MS 700 /* the look's own time: most games went 1 to 3 s after their last line */
-static uint64_t g_look_at, g_look_until;
+static uint64_t g_look_at;
+#ifdef NEXO
+#define CRASH_GOING_MS 8000
+#else
+static uint64_t g_look_until;
 
 struct look_ctx {
   pid_t pid;
@@ -3150,6 +3170,7 @@ static CrashMap *look_maps(pid_t pid, int *count) {
     *count = n;
   return maps;
 }
+#endif
 
 static void crash_tick(pid_t pid, intptr_t proc, int grew) {
   const uint64_t now = mono_ms();
@@ -3171,6 +3192,16 @@ static void crash_tick(pid_t pid, intptr_t proc, int grew) {
   if (!crashed)
     return;
   g_looked = 1;
+#ifdef NEXO
+  /* Only what the kernel's log says. Reading the memory of a game that is going away came just before a console that
+   * went down (Beat Saber): nothing of the game is touched again until it is gone. */
+  step("a crashed game going away");
+  say("look: signal %d in the game's thread %s, %lu ms after its last line: rip 0x%llx rsp 0x%llx rax 0x%llx",
+      regs.signal, regs.thread, (unsigned long)(now - g_quiet_ms), (unsigned long long)regs.reg[CR_RIP],
+      (unsigned long long)regs.reg[CR_RSP], (unsigned long long)regs.reg[CR_RAX]);
+  for (int i = 0; i < CRASH_GOING_MS / 50 && game_alive(pid, proc); i++)
+    usleep(50000);
+#else
   step("a look at the crashed game");
   const uint64_t from = mono_ms();
   g_look_until = from + LOOK_MS;
@@ -3183,6 +3214,7 @@ static void crash_tick(pid_t pid, intptr_t proc, int grew) {
   const int lines = maps ? crash_look(&regs, &source) : 0;
   say("look: %d lines in %lu ms", lines, (unsigned long)(mono_ms() - from));
   free(maps);
+#endif
 }
 
 /* Relay the agent's log and serve its requests until the game ends (0) or a newer injector

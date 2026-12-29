@@ -95,7 +95,13 @@ define <4 x float> @amostra(i32 %e, float %u, float %v, ptr addrspace(4) %t) alw
   ; 0 e 1: os olhos do mundo (palavras 0 e 8); 2 e 3: os da camada de cima (152 e 160)
   switch i32 %e, label %q [ i32 1, label %d
  i32 2, label %ce
- i32 3, label %cd2 ]
+ i32 3, label %cd2
+ i32 4, label %cav ]
+cav:
+  %pcv = getelementptr i32, ptr addrspace(4) %t, i32 208
+  %tcv = load <8 x i32>, ptr addrspace(4) %pcv, align 16, !invariant.load !0
+  %ccv = call <4 x float> @llvm.amdgcn.image.sample.lz.2d.v4f32.f32(i32 15, float %u, float %v, <8 x i32> %tcv, <4 x i32> %s, i1 false, i32 0, i32 0)
+  ret <4 x float> %ccv
 q:
   %tq = load <8 x i32>, ptr addrspace(4) %t, align 16, !invariant.load !0
   %cq = call <4 x float> @llvm.amdgcn.image.sample.lz.2d.v4f32.f32(i32 15, float %u, float %v, <8 x i32> %tq, <4 x i32> %s, i1 false, i32 0, i32 0)

@@ -91,6 +91,26 @@ static void velocidades(int quem, const float p[3], const float q[4], double t, 
     }
 }
 
+/* The headset's own speeds, from its motion sensors, over the ones worked out from two poses: the PS5 carries a controller
+ * on by them for ~50 to 100 ms, so the tracking's small noise, turned into speed, shook a long saber. What the runtime
+ * leaves out stays as worked out. */
+static void runtime_speed(const XrSpaceVelocity *grip, const XrSpaceVelocity *aim, float lin[3], float ang[3])
+{
+    if (grip->velocityFlags & XR_SPACE_VELOCITY_LINEAR_VALID_BIT)
+        lin[0] = grip->linearVelocity.x, lin[1] = grip->linearVelocity.y, lin[2] = grip->linearVelocity.z;
+    if (aim->velocityFlags & XR_SPACE_VELOCITY_ANGULAR_VALID_BIT)
+        ang[0] = aim->angularVelocity.x, ang[1] = aim->angularVelocity.y, ang[2] = aim->angularVelocity.z;
+}
+
+/* A hand that is nearly still is not carried on: 50 ms of its tremor's speed moved a menu's pointer more than the hand did.
+ * From `from` to `full` the speed comes in smoothly; swings keep all of it. */
+static void calm(float v[3], float from, float full)
+{
+    float k = (sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) - from) / (full - from);
+    k = k < 0 ? 0 : k > 1 ? 1 : k * k * (3 - 2 * k);
+    for (int i = 0; i < 3; i++) v[i] *= k;
+}
+
 static void por32(uint8_t *d, int i, uint32_t v) { memcpy(d + i, &v, 4); }
 static void por16(uint8_t *d, int i, uint16_t v) { memcpy(d + i, &v, 2); }
 static void por64(uint8_t *d, int i, uint64_t v) { memcpy(d + i, &v, 8); }
@@ -119,6 +139,81 @@ static XrPath caminho(XrInstance in, const char *s)
     XrPath p = XR_NULL_PATH;
     xrStringToPath(in, s, &p);
     return p;
+}
+
+/* -- bare hands: where each palm is, for the PS5 to place a DualSense held between them ("FANP", src/cabeca.h) -- */
+static XrHandTrackerEXT s_hand[2];
+static PFN_xrLocateHandJointsEXT s_locate_hand;
+static int s_hand_source;         /* the runtime says whether a hand is really seen or made up from a controller */
+static int s_bare[2];             /* this hand is bare and seen in this frame */
+
+void entrada_hands_start(XrInstance in, XrSystemId sis, XrSession se, int has_source)
+{
+    XrSystemHandTrackingPropertiesEXT hp = {.type = XR_TYPE_SYSTEM_HAND_TRACKING_PROPERTIES_EXT};
+    XrSystemProperties sp = {.type = XR_TYPE_SYSTEM_PROPERTIES, .next = &hp};
+    PFN_xrCreateHandTrackerEXT create = NULL;
+    PFN_xrLocateHandJointsEXT locate = NULL;
+    xrGetInstanceProcAddr(in, "xrCreateHandTrackerEXT", (PFN_xrVoidFunction *)&create);
+    xrGetInstanceProcAddr(in, "xrLocateHandJointsEXT", (PFN_xrVoidFunction *)&locate);
+    if (xrGetSystemProperties(in, sis, &sp) != XR_SUCCESS || !hp.supportsHandTracking || !create || !locate) {
+        LOGI("hands: hand tracking is off on this headset");
+        return;
+    }
+    for (int m = 0; m < 2; m++) {
+        XrHandTrackingDataSourceEXT seen = XR_HAND_TRACKING_DATA_SOURCE_UNOBSTRUCTED_EXT;
+        const XrHandTrackingDataSourceInfoEXT si = {.type = XR_TYPE_HAND_TRACKING_DATA_SOURCE_INFO_EXT,
+                                                    .requestedDataSourceCount = 1, .requestedDataSources = &seen};
+        const XrHandTrackerCreateInfoEXT ci = {.type = XR_TYPE_HAND_TRACKER_CREATE_INFO_EXT, .next = has_source ? &si : NULL,
+                                               .hand = m ? XR_HAND_RIGHT_EXT : XR_HAND_LEFT_EXT,
+                                               .handJointSet = XR_HAND_JOINT_SET_DEFAULT_EXT};
+        const XrResult r = create(se, &ci, &s_hand[m]);
+        if (r != XR_SUCCESS) {
+            LOGW("hands: the %s tracker did not open (%d)", m ? "right" : "left", r);
+            s_hand[m] = XR_NULL_HANDLE;
+            return;
+        }
+    }
+    s_hand_source = has_source;
+    s_locate_hand = locate;
+    LOGI("hands: ready (data source %s)", has_source ? "known" : "not told");
+}
+
+static void send_palms(XrSpace chao, XrTime xt, double agora, int foco)
+{
+    uint8_t d[80] = {0};
+    uint16_t bits = 0;
+    s_bare[0] = s_bare[1] = 0;
+    if (!s_locate_hand || !foco) return;
+    for (int m = 0; m < 2; m++) {
+        XrHandJointLocationEXT j[XR_HAND_JOINT_COUNT_EXT];
+        memset(j, 0, sizeof j);
+        XrHandTrackingDataSourceStateEXT src = {.type = XR_TYPE_HAND_TRACKING_DATA_SOURCE_STATE_EXT};
+        XrHandJointLocationsEXT jl = {.type = XR_TYPE_HAND_JOINT_LOCATIONS_EXT, .next = s_hand_source ? &src : NULL,
+                                      .jointCount = XR_HAND_JOINT_COUNT_EXT, .jointLocations = j};
+        const XrHandJointsLocateInfoEXT li = {.type = XR_TYPE_HAND_JOINTS_LOCATE_INFO_EXT, .baseSpace = chao, .time = xt};
+        if (s_locate_hand(s_hand[m], &li, &jl) != XR_SUCCESS || !jl.isActive) continue;
+        if (s_hand_source && (!src.isActive || src.dataSource != XR_HAND_TRACKING_DATA_SOURCE_UNOBSTRUCTED_EXT)) continue;
+        const XrHandJointLocationEXT *palm = &j[XR_HAND_JOINT_PALM_EXT];
+        if (!(palm->locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT)) continue;
+        const float p[3] = {palm->pose.position.x, palm->pose.position.y, palm->pose.position.z};
+        porf(d, 24 + 12 * m, p, 3);
+        bits |= (uint16_t)(1 << m);
+        s_bare[m] = 1;
+    }
+    static int before = -1;
+    static unsigned said;
+    if (bits != before && said < 40) {
+        said++;
+        LOGI("hands: %s", bits == 3 ? "both seen" : bits ? "one seen" : "not seen");
+    }
+    before = bits;
+    if (!bits) return;
+    memcpy(d, "FANP", 4);
+    por32(d, 4, s_seq);
+    por32(d, 8, atomic_load(&g_sessao));
+    por16(d, 12, bits);
+    por64(d, 16, (uint64_t)llround(agora * 1000.0));
+    rede_para_ps5(d);
 }
 
 int entrada_criar(XrInstance in, XrSession se)
@@ -292,6 +387,13 @@ static void enviar_maos(XrSession se, XrSpace chao, XrTime xt, double t, double 
             s_segura = 0;
         }
     }
+    /* A bare hand is no controller: were the runtime to pass its pinch off as a Touch, the game would see a controller that is
+     * not there, with a trigger pulled by the grip on the DualSense. The menu above still takes it. */
+    for (int m = 0; m < 2; m++)
+        if (s_bare[m]) {
+            s_presente[m] = 0;
+            s_ultima[m].tem = 0;
+        }
     const int menu = atomic_load(&g_menu_aberto);
     /* Os dois analogicos apertados juntos sao o Options, pelo tempo que ficarem apertados: os jogos pedem "segure Options"
      * (o Horizon Call of the Mountain, para calibrar a posicao). Antes era so um toque de 120 ms e segurar centralizava
@@ -339,7 +441,8 @@ static void enviar_maos(XrSession se, XrSpace chao, XrTime xt, double t, double 
                 d[78] = eixo(sv.currentState.x);
                 d[79] = eixo(-sv.currentState.y);   /* como no navegador: para baixo cresce */
             }
-            XrSpaceLocation pg = {.type = XR_TYPE_SPACE_LOCATION}, mr = {.type = XR_TYPE_SPACE_LOCATION};
+            XrSpaceVelocity vg = {.type = XR_TYPE_SPACE_VELOCITY}, vm = {.type = XR_TYPE_SPACE_VELOCITY};
+            XrSpaceLocation pg = {.type = XR_TYPE_SPACE_LOCATION, .next = &vg}, mr = {.type = XR_TYPE_SPACE_LOCATION, .next = &vm};
             const XrSpaceLocationFlags ok = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT;
             if (xrLocateSpace(s_pega[m], chao, xt, &pg) == XR_SUCCESS && xrLocateSpace(s_mira[m], chao, xt, &mr) == XR_SUCCESS &&
                 (pg.locationFlags & ok) == ok && (mr.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT)) {
@@ -348,6 +451,9 @@ static void enviar_maos(XrSession se, XrSpace chao, XrTime xt, double t, double 
                 const float q[4] = {mr.pose.orientation.x, mr.pose.orientation.y, mr.pose.orientation.z, mr.pose.orientation.w};
                 float lin[3], ang[3];
                 velocidades(m, p, q, t, lin, ang);
+                runtime_speed(&vg, &vm, lin, ang);
+                calm(lin, 0.05f, 0.35f);   /* m/s */
+                calm(ang, 0.15f, 1.0f);    /* rad/s */
                 porf(d, 24, p, 3);
                 porf(d, 36, q, 4);
                 porf(d, 52, lin, 3);
@@ -368,6 +474,16 @@ static void enviar_maos(XrSession se, XrSpace chao, XrTime xt, double t, double 
             tem_pose = 1;
         }
         if (!tem_pose) s_antes[m].tem = 0;
+        if (menu && tem_pose) {   /* our menu is open: the game's own pointer goes under the floor, or two lines show. Still
+                                     tracked, so that no game stops to ask for its controllers */
+            float p[3];
+            const float down[4] = {-0.70710678f, 0, 0, 0.70710678f}, still[6] = {0};
+            memcpy(p, d + 24, sizeof p);
+            p[1] -= 3.0f;
+            porf(d, 24, p, 3);
+            porf(d, 36, down, 4);
+            porf(d, 52, still, 6);
+        }
         por16(d, 12, bits);
         atomic_fetch_add(&s_cont_maos[m], bits & 1);
         rede_para_ps5(d);
@@ -378,6 +494,7 @@ void entrada_quadro(XrSession se, XrSpace chao, XrTime xt, const XrPosef *cabeca
 {
     const double t = (double)xt / 1e6, agora = agora_ms();
     enviar_cabeca(cabeca, posicao, olhos, t, agora);
+    send_palms(chao, xt, agora, foco);
     enviar_maos(se, chao, xt, t, agora, foco);
 }
 

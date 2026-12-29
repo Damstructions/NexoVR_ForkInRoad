@@ -13,7 +13,7 @@ Two pieces, and they find each other on the network (or over a USB cable between
 2. Send `NexoVR-PS5.elf` to the console's payload loader.
 3. Pick a game in the library. Tap the left menu button for the menu; hold it for one second to recenter.
 
-Tested on a Quest 2 with a PS5 on firmware 13.60. Support for other Quest models and firmware versions is experimental.
+Tested on a Quest 2 with a PS5 on firmware 13.60. Other Quest models and firmware versions have not been tested yet.
 The original Quest gets its own lighter settings (`app_quest/src/aparelho.h`), worked out from its specs, not from a real one.
 PS VR1 (PS4) games are experimental: some may not open or may close by themselves. Their part comes inside `NexoVR-PS5.elf`
 (built from `vr1/`, on top of Ghost VR) and only starts when one of these games is opened from the NexoVR library; an empty file `/data/nexovr/sem_vr1` on the console turns it off.

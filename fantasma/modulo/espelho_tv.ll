@@ -106,7 +106,11 @@ faixa:
   %bit = lshr i32 %mask, %k2
   %b1 = and i32 %bit, 1
   %aceso = icmp ne i32 %b1, 0
-  %emcima = icmp ult i32 %y, %fx
+  ; o codigo ocupa so 7/10 da altura da faixa: a leitura do app na primeira linha da imagem mistura a de cima, e as
+  ; casas brancas vazavam para a vista, esticadas acima da imagem do olho esquerdo (o app le no meio da faixa)
+  %y10 = mul i32 %y, 10
+  %f7 = mul i32 %fx, 7
+  %emcima = icmp ult i32 %y10, %f7
   %naslinha = icmp ult i32 %k, 12
   %a1 = and i1 %aceso, %emcima
   %a2 = and i1 %a1, %naslinha

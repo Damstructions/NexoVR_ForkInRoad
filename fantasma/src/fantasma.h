@@ -81,6 +81,8 @@ typedef struct {
                                         0 = dois quadros por imagem, um em cada metade (jogo acima de 60) */
     uint8_t plana;                   /* 1 = o jogo mandou uma tela plana (camada 0x12, SetParamWithBuffer): t_plana */
     uint8_t painel;                  /* 1 = a camada de cima e um painel plano (camada 0x11): uma textura so, sem curvas */
+    uint8_t aviso, num_aviso;        /* painel plano (camada 0x11) por cima da camada de cima: 0 = nao ha; senao como painel */
+    float tan3[2][4], recorte3[2][4]; /* onde ele fica em cada olho e o pedaco da textura (o "carregando" do HITMAN) */
     uint32_t t_plana[8];             /* a textura da tela plana, a mesma para os dois olhos */
     uint64_t previsto;               /* o instante que demos a este quadro (BeginFrame): acha a pose que entregamos */
 } fan_quadro;
@@ -161,6 +163,7 @@ int fan_sceVrTracker2GetPlayAreaOrientedBoundingBox(void *caixa);
 /* -- libScePad, so os controles Sense (tipos 3 e 4) ------------------------ */
 int fan_scePadOpen(int user, int type, int index, const void *param);
 int fan_scePadVrControllerReadState(int handle, void *state);
+int fan_scePadVrControllerReadCombinedState(int esq, int dir, void *state);
 int fan_scePadVrControllerGetDeviceInformation(int handle, void *info);
 int fan_scePadVrControllerSetVibrationMode(int handle, int mode);
 int fan_scePadVrControllerSetVibration(int handle, uint8_t intensity);

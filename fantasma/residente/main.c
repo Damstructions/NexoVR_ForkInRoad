@@ -12,7 +12,7 @@
  * do elfldr de John Tornblom), GPL-3.0-or-later. */
 #include "captura_troca.h"
 #include "vr1.h"
-#include "carregar.h"
+#include "saltos.h"
 #include "mascara.h"
 #include "../modulo/abertura.h"
 #include "porta.h"
@@ -196,6 +196,9 @@ static struct {
     size_t olhadas;                  /* vagas ja examinadas por achar_irmas */
     struct { uint64_t base; char lib[8]; size_t n; int vr; } sabe[256];   /* achar_irmas: cada biblioteca, de VR ou nao */
     size_t nsabe;
+    struct { uint64_t base, texto, comeco; int olhada; } salta[96];   /* a tabela de saltos de cada programa do jogo */
+    int nsalta;
+    uint32_t salta_ms;
 } s_t;
 
 static void esquecer(void)
@@ -259,6 +262,10 @@ static int olhar(const biblioteca *b, void *x)
             const int a = l.jr ? car_vagas(&s_t.vagas, b->base, l.sym, l.tsym, (char *)l.str, l.tstr, l.jr, l.tjr) : 0;
             const int c = l.ra ? car_vagas(&s_t.vagas, b->base, l.sym, l.tsym, (char *)l.str, l.tstr, l.ra, l.tra) : 0;
             diga("do jogo: %s base 0x%llx, importa %d + %d", nome, (unsigned long long)b->base, a, c);
+            if (a > 0 && s_t.nsalta < 96) {
+                s_t.salta[s_t.nsalta].base = b->base;
+                s_t.salta[s_t.nsalta++].texto = b->texto;
+            }
             if (b->handle == 0)
                 s_t.eboot = a > 0 || c > 0;
         } else {
@@ -342,13 +349,71 @@ static uint64_t vazia(pid_t pid, const char *nid)
     return f[n - 1];
 }
 
+/* A tabela de saltos do programa em `base`, procurada uma vez, do fim do codigo para tras (e la que o ligador a poe).
+ * O jogo pode estar parado na porta: no maximo SAL_ESPERA_MS somando todos os programas. */
+#define SAL_ESPERA_MS 1500
+static uint64_t tabela_de_saltos(pid_t pid, uint64_t base)
+{
+    int q = 0;
+    while (q < s_t.nsalta && s_t.salta[q].base != base)
+        q++;
+    if (q == s_t.nsalta)
+        return 0;
+    if (s_t.salta[q].olhada)
+        return s_t.salta[q].comeco;
+    s_t.salta[q].olhada = 1;
+    const uint64_t texto = s_t.salta[q].texto & ~15ull, t0 = agora_ms();
+    size_t n = 0;
+    for (size_t k = 0; k < s_t.vagas.n; k++)
+        if (s_t.vagas.v[k].base == base && s_t.vagas.v[k].num >= (int32_t)n)
+            n = (size_t)s_t.vagas.v[k].num + 1;
+    uint64_t *vagas = n ? calloc(n, sizeof *vagas) : NULL, lidos = 0;
+    static uint8_t b[SAL_PEDACO];
+    if (!vagas || !texto || texto > 1ull << 30) {
+        diga("saltos: programa em 0x%llx sem tabela para olhar (codigo 0x%llx, %zu saltos)", (unsigned long long)base,
+             (unsigned long long)texto, n);
+        free(vagas);
+        return 0;
+    }
+    for (size_t k = 0; k < s_t.vagas.n; k++)
+        if (s_t.vagas.v[k].base == base && s_t.vagas.v[k].num >= 0)
+            vagas[s_t.vagas.v[k].num] = s_t.vagas.v[k].vaga;
+    for (uint64_t fim = texto; fim && !s_t.salta[q].comeco && s_t.salta_ms + (agora_ms() - t0) < SAL_ESPERA_MS;) {
+        const uint64_t tam = fim < sizeof b ? fim : sizeof b;
+        fim -= tam;
+        if (ler(pid, base + fim, b, (size_t)tam) == 0)
+            s_t.salta[q].comeco = sal_comeco(b, (size_t)tam, base + fim, base, vagas, n);
+        lidos += tam;
+    }
+    free(vagas);
+    s_t.salta_ms += (uint32_t)(agora_ms() - t0);
+    diga("saltos: programa em 0x%llx, tabela %s (0x%llx), li %llu KB em %llu ms", (unsigned long long)base,
+         s_t.salta[q].comeco ? "achada" : "NAO achada", (unsigned long long)s_t.salta[q].comeco, (unsigned long long)(lidos >> 10),
+         (unsigned long long)(agora_ms() - t0));
+    return s_t.salta[q].comeco;
+}
+
+/* A vaga g ja e nossa: se a copia do jogo pula esta funcao, o salto volta a passar por ela (saltos.h). */
+static int endireitar(pid_t pid, const car_vaga *g, const char *nome)
+{
+    if (g->num < 0)
+        return 0;
+    const uint64_t comeco = tabela_de_saltos(pid, g->base), onde = comeco + SAL_TAM * ((uint64_t)g->num + 1);
+    uint8_t p[SAL_TAM], certo[8];
+    if (!comeco || ler(pid, onde, p, sizeof p) != 0 || sal_conferir(p, onde, g->vaga, (uint32_t)g->num, certo) != 1)
+        return 0;
+    const int rc = escrever_codigo(pid, onde, certo, sizeof certo);
+    diga("saltos: a copia do jogo pula %s (%02x %02x %02x %02x %02x %02x); de volta -> %d", nome, p[0], p[1], p[2], p[3], p[4], p[5], rc);
+    return rc == 0;
+}
+
 /* Uma passada: acha as funcoes verdadeiras que faltam e aponta as vagas do jogo
  * para o modulo. Pode repetir a vontade: so escreve o que mudou. */
 static int passada(pid_t pid, int contar)
 {
     const mod_cabecalho *c = (const mod_cabecalho *)(s_m.copia + s_m.cabecalho);
     const mod_importa *imp = car_na_copia(&s_m, c->importa);
-    int faltam = 0, trocadas = 0, erros = 0;
+    int faltam = 0, trocadas = 0, erros = 0, religadas = 0;
     const uint64_t t0 = agora_ms();   /* medida: o jogo fica parado na porta enquanto isto roda */
     for (uint32_t i = 0; i < c->nimporta; i++) {
         uint64_t v = 0;
@@ -410,10 +475,13 @@ static int passada(pid_t pid, int contar)
             escrever(pid, c->conversa + offsetof(mod_conversa, tem_espelho), &sim, 4);
         }
         trocadas++;
+        religadas += endireitar(pid, g, t ? (char *)car_na_copia(&s_m, t->nome) : g->nid);
         diga("troca: %s em 0x%llx", t ? (char *)car_na_copia(&s_m, t->nome) : g->nid, (unsigned long long)g->vaga);
     }
     if (contar || trocadas || erros)
         diga("passada: %d trocadas, %d erros, %d funcoes ainda por chegar", trocadas, erros, faltam);
+    if (religadas)
+        diga("saltos: %d funcoes que a copia do jogo pulava foram religadas", religadas);
     return trocadas;
 }
 

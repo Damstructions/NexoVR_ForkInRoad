@@ -67,6 +67,7 @@ static struct {
     /* o pedido, do jogo para a nossa linha de trabalho */
     uint32_t pedidos, atendidos;
     uint32_t t[2][8], c[4][8];       /* os olhos; as curvas: olho * 2 + eixo, zeros = nao tem */
+    uint32_t aviso[8], tem_aviso;    /* o painel por cima de tudo (fan_quadro.aviso) */
     uint32_t cima[2][8], tem_cima, cima_c[4][8];   /* os olhos da camada de cima e as curvas dela (zeros = nao tem) */
     fan_quadro q;
     int64_t arg;
@@ -686,7 +687,11 @@ static int enquadrar(uint32_t *tab, fan_quadro *q)
             }
         for (int i = 0; i < 4; i++) {
             const float quer = v.tan[o && i < 2 ? 1 - i : i];
-            l[i] = quer < g[i] ? quer : g[i];
+            /* A tela plana vai desenhada dentro do mesmo campo do VR, com preto em volta: o app do Quest usa sempre o
+             * ultimo campo que ouviu, e o video chega depois dele; na troca entre tela plana e VR a imagem de uma era
+             * esticada no tamanho da outra (o carregamento do HITMAN enchia a vista, com o icone fora dela). */
+            const float ate = q->plana ? padrao[i] : g[i];
+            l[i] = quer < ate ? quer : ate;
         }
         eixo(x, l[0], l[1], g[0], g[1], v.centro);
         eixo(x + 5, l[2], l[3], g[2], g[3], v.centro);
@@ -761,6 +766,8 @@ static void contar_curvas(uint32_t c[4][8], int falar)
 /* A camada de cima do quadro que vai ser desenhado (copiada junto com os olhos). */
 static uint32_t s_cima[2][8], s_cima_c[4][8];
 static int s_tem_cima;
+static uint32_t s_aviso[8];
+static int s_tem_aviso;
 
 static int s_dividir;    /* modo hardware: 1 = dois quadros por imagem da TV (jogo acima de 60); 0 = um, na altura toda */
 static int s_ant = -1;   /* lousa: de qual imagem da TV vem a metade de baixo (-1 = a ultima desenhada) */
@@ -825,6 +832,28 @@ static int desenhar(int k, uint32_t t[2][8], uint32_t c[4][8], fan_quadro *q, un
             memcpy(tab + 132 + 8 * o, m, 32);
             tab[128] = o == 1;
         }
+    /* O painel por cima de tudo (espelho.ll): 208 a ficha; 216 + 8 * olho: recorte x, y, l, a e a, b do lugar; 232 modo */
+    tab[232] = 0;
+    if (s_tem_aviso && q->aviso) {
+        int ok = 1;
+        for (int o = 0; o < 2; o++) {
+            const float *g = q->tan[o], *c3 = q->tan3[o], *r = q->recorte3[o];
+            const float lx = c3[0] + c3[1], ly = c3[2] + c3[3];
+            ok &= lx > 0.001f && ly > 0.001f && lx < 40.0f && ly < 40.0f;
+            for (int i = 0; i < 4; i++)
+                ok &= g[i] > 0.01f && g[i] < 20.0f;
+            if (!ok)
+                break;
+            const float m[8] = {r[0], r[1], r[2], r[3], (c3[0] - g[0]) / lx, (c3[2] - g[2]) / ly, (g[0] + g[1]) / lx, (g[2] + g[3]) / ly};
+            memcpy(tab + 216 + 8 * o, m, sizeof m);
+        }
+        uint32_t w[8];
+        memcpy(w, s_aviso, 32);
+        if ((w[1] >> 20 & 0x1ffu) == 0x82 && !linear)
+            w[1] = (w[1] & ~(0x1ffu << 20)) | 56u << 20;
+        memcpy(tab + 208, w, 32);
+        tab[232] = ok ? q->aviso : 0;
+    }
     ficha_tv(tab + 16, (uint64_t)(uintptr_t)e.imagem[k], k >= NTV ? sl : e.tl, k >= NTV ? sa : e.ta);
     {   /* o tamanho da TV (espelho_tv.ll): faixa, olho, casa e meia altura (lousa) */
         const unsigned x = e.tl / LARG;
@@ -834,7 +863,8 @@ static int desenhar(int k, uint32_t t[2][8], uint32_t c[4][8], fan_quadro *q, un
         tab[116] = 60u * x;
         tab[117] = e.ta / 2u;
     }
-    tab[24] = 2u | 2u << 3 | 2u << 6;                  /* prende na borda */
+    tab[24] = q->plana ? 6u | 6u << 3 | 6u << 6        /* tela plana: fora dela, preto */
+                       : 2u | 2u << 3 | 2u << 6;       /* prende na borda */
     tab[25] = 0x00fff000u;
     tab[26] = 0x09500000u;                             /* bilinear */
     tab[27] = 0;
@@ -880,23 +910,23 @@ static int desenhar(int k, uint32_t t[2][8], uint32_t c[4][8], fan_quadro *q, un
     uint32_t *l = (uint32_t *)(e.mem + O_LISTA);
     if (k < NTV && s_copia_para >= 0 && s_copia_para < NTV && s_copia_para != k) {
         uint32_t *tab2 = tab + 0x100;                  /* O_TABELA + 0x400 */
-        memcpy(tab2, tab, 208 * 4);
+        memcpy(tab2, tab, 240 * 4);
         ficha_tv(tab2 + 16, (uint64_t)(uintptr_t)e.imagem[s_copia_para], e.tl, e.ta);
         ficha_tv(tab2 + 120, (uint64_t)(uintptr_t)e.imagem[k], e.tl, e.ta);
         tab2[112] = 2;
-        limpar_cache(tab2, 208 * 4);
+        limpar_cache(tab2, 240 * 4);
     } else
         s_copia_para = -1;
     if (k >= NTV && s_tv_junto >= 0 && s_tv_junto < NTV) {   /* a TV na mesma lista: a mesma tabela, gravando na imagem da TV */
         uint32_t *tab2 = tab + 0x100;
-        memcpy(tab2, tab, 208 * 4);
+        memcpy(tab2, tab, 240 * 4);
         ficha_tv(tab2 + 16, (uint64_t)(uintptr_t)e.imagem[s_tv_junto], e.tl, e.ta);
         tab2[112] = 0;
-        limpar_cache(tab2, 208 * 4);
+        limpar_cache(tab2, 240 * 4);
     } else
         s_tv_junto = -1;
     const uint32_t n = montar(l, (uint64_t)(uintptr_t)e.mem, valor, c, copia, k >= NTV, sl, sa);
-    limpar_cache(tab, 208 * 4);
+    limpar_cache(tab, 240 * 4);
     limpar_cache(l, n * 4);
     struct { void *palavras; uint32_t n; uint8_t marca, r[3]; } envio = {l, n, 0, {0}};
     const int rc = r_sceAgcDriverSubmitDcb(&envio);
@@ -1012,6 +1042,9 @@ void esp_quadro(int imagem, int64_t arg)
                 for (int k = 0; k < 4; k++)
                     memcpy(e.cima_c[k], cc + 18 + 24 * (k / 2) + 8 * (k % 2), 32);
         }
+        e.tem_aviso = q.aviso && q.num_aviso < nc;
+        if (e.tem_aviso)
+            memcpy(e.aviso, e.olhos[imagem].cam[q.num_aviso] + 1, sizeof e.aviso);
         if (q.num_mundo < nc)
             memcpy(e.t, e.olhos[imagem].cam[q.num_mundo] + 1, sizeof e.t);
         memset(e.c, 0, sizeof e.c);
@@ -1022,7 +1055,7 @@ void esp_quadro(int imagem, int64_t arg)
             memcpy(e.t[0], q.t_plana, 32);
             memcpy(e.t[1], q.t_plana, 32);
             memset(e.c, 0, sizeof e.c);
-            e.tem_cima = 0;
+            e.tem_cima = e.tem_aviso = 0;
         }
         e.q = q;
         e.arg = arg;
@@ -1416,6 +1449,8 @@ static void *trabalho(void *x)
             memcpy(s_cima, e.cima, sizeof s_cima);
             memcpy(s_cima_c, e.cima_c, sizeof s_cima_c);
             s_tem_cima = e.tem_cima;
+            memcpy(s_aviso, e.aviso, sizeof s_aviso);
+            s_tem_aviso = e.tem_aviso;
             q = e.q;
             arg = e.arg;
             e.chegou_pego = e.chegou_us;

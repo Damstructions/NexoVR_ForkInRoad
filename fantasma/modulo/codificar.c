@@ -8,6 +8,7 @@
 #include "modulo.h"
 #include "chip.h"
 #include "../src/prazo.h"
+#include "fila_envio.h"
 void fan_video_diagnostico(void);
 #include <emmintrin.h>
 #define MINIH264_IMPLEMENTATION
@@ -121,7 +122,25 @@ static uint8_t *reservar(uint64_t n)
 /* -- rede: discar pro PC e mandar os quadros ---------------------------------- */
 
 #define SEM_ANDAR_MS 1500            /* nem um byte aceito neste tempo: a ligacao morreu, a linha de rede liga de novo */
-static int enviar_tudo(int fd, const uint8_t *b, unsigned n) { return prazo_mandar(fd, b, n, SEM_ANDAR_MS); }
+/* Em pedacos, com um respiro entre eles: o Wi-Fi perde o fim de uma rajada longa, e cada perda dessas custa um reenvio.
+ * A ideia e as medidas sao do Othervisor (GPL-3.0, ps5/libraries/stream_net.c). No cabo sai tudo de uma vez. */
+#define PEDACO 16384u
+#define RESPIRO_US 200u
+#define RESPIRO_MAX_US 1500u         /* o total por quadro: quadros grandes dividem isto */
+static int s_no_cabo;
+static int enviar_tudo(int fd, const uint8_t *b, unsigned n)
+{
+    const unsigned pausas = n ? (n - 1) / PEDACO : 0;
+    if (!pausas || __atomic_load_n(&s_no_cabo, __ATOMIC_ACQUIRE)) return prazo_mandar(fd, b, n, SEM_ANDAR_MS);
+    const unsigned us = pausas * RESPIRO_US > RESPIRO_MAX_US ? RESPIRO_MAX_US / pausas : RESPIRO_US;
+    while (n) {
+        const unsigned k = n > PEDACO ? PEDACO : n;
+        if (prazo_mandar(fd, b, k, SEM_ANDAR_MS) != 0) return -1;
+        b += k; n -= k;
+        if (n && us >= 20) r_sceKernelUsleep(us);
+    }
+    return 0;
+}
 
 /* um envio no protocolo da captura: 40 bytes de cabecalho + conteudo */
 static void enviar(uint8_t tipo, const uint8_t *dados, unsigned n, int chave, unsigned w, unsigned h, uint64_t t)
@@ -147,6 +166,34 @@ static void enviar(uint8_t tipo, const uint8_t *dados, unsigned n, int chave, un
         }
     }
     pthread_mutex_unlock(&s_vtrava);
+}
+
+static fila_envio s_fe;
+static unsigned s_ligacao;               /* sobe a cada ligacao nova: o que sobrou da antiga nao vai para a nova */
+static uint32_t s_durou, s_media_envio;  /* o ultimo envio e a media movel, em us */
+static uint32_t s_fe_cheias;
+static void *cod_mandar(void *x)
+{
+    (void)x;
+    for (;;) {
+        if (fe_vazia(&s_fe)) { r_sceKernelUsleep(200); continue; }
+        const unsigned i = s_fe.mandados % FE_VAGAS;
+        const uint64_t t0 = fan_host_now_us();
+        if (c.fd >= 0 && s_fe.v[i].ligacao == __atomic_load_n(&s_ligacao, __ATOMIC_ACQUIRE)) {
+            const uint8_t *b = s_fe.mem + (size_t)i * FE_TAM;
+            if (s_fe.v[i].cabecalho) enviar(1, b, s_fe.v[i].n, 1, s_fe.v[i].w, s_fe.v[i].h, s_fe.v[i].t);
+            enviar(3, b, s_fe.v[i].n, s_fe.v[i].chave, s_fe.v[i].w, s_fe.v[i].h, s_fe.v[i].t);
+        } else if (s_fe.v[i].cabecalho)      /* o cabecalho se perdeu com a ligacao antiga: outro, com um quadro inteiro */
+            c.precisa_ready = c.forcar_key = 1;
+        const uint64_t agora = fan_host_now_us();
+        const uint32_t durou = (uint32_t)(agora - t0), vale = durou < FAN_FRAME_US * 4u ? durou : (uint32_t)FAN_FRAME_US * 4u;
+        __atomic_store_n(&s_media_envio, (s_media_envio * 7u + vale) / 8u, __ATOMIC_RELEASE);
+        if (durou > __atomic_load_n(&s_durou, __ATOMIC_RELAXED)) __atomic_store_n(&s_durou, durou, __ATOMIC_RELAXED);
+        __atomic_add_fetch(&c.envio_us, durou, __ATOMIC_RELAXED);
+        __atomic_add_fetch(&c.total_us, agora - s_fe.v[i].chegou, __ATOMIC_RELAXED);
+        fe_tirar(&s_fe);
+    }
+    return NULL;
 }
 
 static void *cod_rede(void *x)
@@ -222,6 +269,12 @@ static void *cod_rede(void *x)
         a.sin_family = AF_INET;
         a.sin_port = htons(COD_PORTA);
         a.sin_addr.s_addr = cabo ? htonl(INADDR_LOOPBACK) : ip;
+        /* A fila de envio nasce com 32 KB no PS5 (medido no 14.23) e um quadro em 4K passa de 80. Com ela cheia, nada novo sai
+         * depois de uma perda no fim dela: o Quest nao tem como avisar, e o PS5 so reenvia quando a espera de 230 ms vence.
+         * 256 KB = uns tres quadros. No cabo fica como era. */
+        const int cabem = 256 * 1024;
+        if (!cabo && setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &cabem, sizeof cabem) != 0)
+            fan_host_log("codificar: a fila de envio ficou como estava (erro %d)", errno);
         if (prazo_ligar(fd, (const struct sockaddr *)&a, sizeof a, 1500) != 0) {
             const int por = errno;
             static unsigned ditas;
@@ -233,6 +286,12 @@ static void *cod_rede(void *x)
         }
         const int sim = 1;
         setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &sim, sizeof sim);
+        if (!cabo) {                     /* a fila de video do Wi-Fi (WMM), na frente dos downloads da casa */
+            const int fila = 5 << 5;
+            if (setsockopt(fd, IPPROTO_IP, IP_TOS, &fila, sizeof fila) != 0)
+                fan_host_log("codificar: sem a fila de video do Wi-Fi (erro %d)", errno);
+        }
+        __atomic_store_n(&s_no_cabo, cabo, __ATOMIC_RELEASE);
         /* a ponte manda 32 bytes de ajuste (como pra captura); le e ignora, sem travar */
         uint8_t lixo[32];
         struct pollfd p = {.fd = fd, .events = POLLIN};
@@ -240,6 +299,7 @@ static void *cod_rede(void *x)
         if (cabo && veio <= 0) { close(fd); continue; }       /* no cabo, mas com o app do Quest fechado */
         vez_cabo = 1;
         bytes_bitrate = 0;
+        __atomic_add_fetch(&s_ligacao, 1, __ATOMIC_RELEASE);
         c.precisa_ready = 1;
         c.fd = fd;
         if (falou != 1u + (unsigned)cabo)
@@ -422,8 +482,31 @@ static void *cod_laco(void *x)
 
         marcar_etapa(3);
         const uint64_t inicio_envio = fan_host_now_us();
+        int na_fila = 0;
+        if (no_chip && !s_fe.mem) {      /* uma vez: a fila e a linha que manda; sem memoria ou linha, manda daqui mesmo */
+            static int tentou;
+            pthread_t t;
+            uint8_t *m = tentou++ ? NULL : reservar((uint64_t)FE_VAGAS * FE_TAM);
+            if (m) {
+                s_fe.mem = m;
+                if (pthread_create(&t, NULL, cod_mandar, NULL) == 0) pthread_detach(t);
+                else s_fe.mem = NULL;
+            }
+            if (tentou == 1) fan_host_log("codificar: envio %s", s_fe.mem ? "em linha separada" : "na mesma linha (sem memoria)");
+        }
         /* manda pela rede (copia pra soltar o encode; o minih264 reusa o buffer no proximo quadro) */
-        if (no_chip && c.fd >= 0 && ns > 0) {            /* a saida do chip vale ate o proximo quadro: vai direto */
+        if (no_chip && s_fe.mem && c.fd >= 0 && ns > 0 && (unsigned)ns <= FE_TAM) {
+            if (fe_cheia(&s_fe)) {
+                s_fe_cheias++;
+                while (fe_cheia(&s_fe)) r_sceKernelUsleep(200);      /* prazo_mandar desiste em 1,5 s: nunca e para sempre */
+            }
+            const unsigned lig = __atomic_load_n(&s_ligacao, __ATOMIC_ACQUIRE);
+            const int cab = chave && c.precisa_ready;
+            if (cab) c.precisa_ready = 0;
+            fe_por(&s_fe, out, (unsigned)ns, chave, cab, fw, fh, fan_host_now_us() * 1000u, chegou, lig);
+            na_fila = 1;
+        } else if (s_fe.mem && ({ while (!fe_vazia(&s_fe)) r_sceKernelUsleep(200); 0; })) {     /* o que esta na fila sai antes */
+        } else if (no_chip && c.fd >= 0 && ns > 0) {            /* a saida do chip vale ate o proximo quadro: vai direto */
             const uint64_t t = fan_host_now_us() * 1000u;
             if (chave && c.precisa_ready) { c.precisa_ready = 0; enviar(1, out, (unsigned)ns, 1, fw, fh, t); }
             enviar(3, out, (unsigned)ns, chave, fw, fh, t);
@@ -438,7 +521,7 @@ static void *cod_laco(void *x)
              * 1/3 da batida enviando (media movel), a taxa desce; sobrou, sobe devagar. */
             const uint32_t alvo = FAN_FRAME_US / 3u, durou = (uint32_t)(fan_host_now_us() - inicio_envio);
             const uint32_t envio = durou < FAN_FRAME_US * 4u ? durou : FAN_FRAME_US * 4u;   /* uma queda nao derruba a taxa por minutos */
-            chip_envio = (chip_envio * 7u + envio) / 8u;
+            chip_envio = na_fila ? __atomic_load_n(&s_media_envio, __ATOMIC_ACQUIRE) : (chip_envio * 7u + envio) / 8u;
             if (chip_envio > alvo && chip_fracao > 146)
                 chip_fracao = chip_fracao * 31u / 32u;
             else if (chip_envio < alvo * 3u / 4u && chip_fracao < 1024)
@@ -456,8 +539,10 @@ static void *cod_laco(void *x)
             fracao_n++;
         }
 
-        c.envio_us += fan_host_now_us() - inicio_envio;
-        c.total_us += fan_host_now_us() - chegou;
+        if (!na_fila) {
+            __atomic_add_fetch(&c.envio_us, fan_host_now_us() - inicio_envio, __ATOMIC_RELAXED);
+            __atomic_add_fetch(&c.total_us, fan_host_now_us() - chegou, __ATOMIC_RELAXED);
+        }
         marcar_etapa(4);
         c.soma_us += dt;
         if (dt > c.pior_us) c.pior_us = dt;
@@ -476,6 +561,23 @@ static void *cod_laco(void *x)
                 fan_host_log("chip: %ux%u, %.1f Mbps, copiar %.2f ms, comprimir %.2f ms, taxa %u%% do pedido", fw, fh,
                              (double)c.bytes * 8.0 / 1e6 / seg, (double)copia_soma / c.n / 1000.0,
                              (double)(c.soma_us - copia_soma) / c.n / 1000.0, chip_fracao * 100u / 1024u);
+            if (s_fe.mem) {
+                fan_host_log("fila de envio: pior envio %.1f ms, cheia %u vezes", (double)__atomic_exchange_n(&s_durou, 0, __ATOMIC_RELAXED) / 1000.0, s_fe_cheias);
+                s_fe_cheias = 0;
+#ifdef __FreeBSD__                           /* os campos sao do sistema do PS5: no PC (testes) nao existem */
+                struct tcp_info ti;          /* o que a rede fez: reenvios desde que ligou, e quanto o PS5 espera para reenviar */
+                socklen_t tk = sizeof ti;
+                memset(&ti, 0, sizeof ti);
+                const int tfd = c.fd;
+                int fila_so = -1;
+                socklen_t fk = sizeof fila_so;
+                if (tfd >= 0) getsockopt(tfd, SOL_SOCKET, SO_SNDBUF, &fila_so, &fk);
+                if (tfd >= 0 && getsockopt(tfd, IPPROTO_TCP, TCP_INFO, &ti, &tk) == 0)
+                    fan_host_log("rede do video: %u reenvios, espera %u us, ida e volta %u us (varia %u), janela %u, do Quest %u, zerou %u, fila %d",
+                                 ti.tcpi_snd_rexmitpack, ti.tcpi_rto, ti.tcpi_rtt, ti.tcpi_rttvar, ti.tcpi_snd_cwnd, ti.tcpi_snd_wnd, ti.tcpi_snd_zerowin, fila_so);
+                else if (tfd >= 0) fan_host_log("rede do video: sem medida (erro %d)", errno);
+#endif
+            }
             copia_soma = 0;
             fan_host_log("codificar: qualidade usada %.0f%% do pedido (%u kbps) para caber em 7/8 da batida",
                          fracao_n ? (double)fracao_soma / (double)fracao_n * 100.0 / 1024.0 : 100.0, cod_kbps);
