@@ -24,7 +24,8 @@ PS VR1 (PS4) games also work in part: that support is **experimental**.
 
 **Quest 2** with a **PS5 on firmware 13.60**. Support for Quest Pro, 3 and 3S and for other firmware versions is experimental.
 The original Quest (Quest 1) has its own app, `NexoVR-Quest1.apk`, with lighter settings. It is experimental too: it may stutter. Tell us how it goes.
-Played by us: Horizon Call of the Mountain, No Man's Sky, Beat Saber, Synapse, Paint the Town Red VR.
+Played by us: Horizon Call of the Mountain, No Man's Sky, Beat Saber, Synapse, Paint the Town Red VR.  
+Reported working by players: Pistol Whip, Vertigo 2, Moss, Demeo, Angry Birds VR, Tennis On-Court, Switchback VR. [Full list](https://nexovr.app/games.html).
 
 ## Install
 
@@ -91,7 +92,8 @@ Jogos de PS VR1 (de PS4) também funcionam em parte: esse suporte é **experimen
 
 **Quest 2** com **PS5 no sistema 13.60**. O suporte a Quest Pro, 3 e 3S e a outras versões do sistema é experimental.
 O primeiro Quest (Quest 1) tem um app próprio, o `NexoVR-Quest1.apk`, com ajustes mais leves. Também é experimental: pode engasgar. Conte como foi.
-Jogos que jogamos: Horizon Call of the Mountain, No Man's Sky, Beat Saber, Synapse e Paint the Town Red VR.
+Jogos que jogamos: Horizon Call of the Mountain, No Man's Sky, Beat Saber, Synapse e Paint the Town Red VR.  
+Confirmados por jogadores: Pistol Whip, Vertigo 2, Moss, Demeo, Angry Birds VR, Tennis On-Court e Switchback VR. [Lista completa](https://nexovr.app/games.html).
 
 ## Instalar
 
