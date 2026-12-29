@@ -196,7 +196,7 @@ static struct {
     size_t olhadas;                  /* vagas ja examinadas por achar_irmas */
     struct { uint64_t base; char lib[8]; size_t n; int vr; } sabe[256];   /* achar_irmas: cada biblioteca, de VR ou nao */
     size_t nsabe;
-    struct { uint64_t base, texto, comeco; int olhada; } salta[96];   /* a tabela de saltos de cada programa do jogo */
+    struct { uint64_t base, comeco; int olhada; } salta[96];   /* a tabela de saltos de cada programa do jogo */
     int nsalta;
     uint32_t salta_ms;
 } s_t;
@@ -262,10 +262,8 @@ static int olhar(const biblioteca *b, void *x)
             const int a = l.jr ? car_vagas(&s_t.vagas, b->base, l.sym, l.tsym, (char *)l.str, l.tstr, l.jr, l.tjr) : 0;
             const int c = l.ra ? car_vagas(&s_t.vagas, b->base, l.sym, l.tsym, (char *)l.str, l.tstr, l.ra, l.tra) : 0;
             diga("do jogo: %s base 0x%llx, importa %d + %d", nome, (unsigned long long)b->base, a, c);
-            if (a > 0 && s_t.nsalta < 96) {
-                s_t.salta[s_t.nsalta].base = b->base;
-                s_t.salta[s_t.nsalta++].texto = b->texto;
-            }
+            if (a > 0 && s_t.nsalta < 96)
+                s_t.salta[s_t.nsalta++].base = b->base;
             if (b->handle == 0)
                 s_t.eboot = a > 0 || c > 0;
         } else {
@@ -352,6 +350,26 @@ static uint64_t vazia(pid_t pid, const char *nid)
 /* A tabela de saltos do programa em `base`, procurada uma vez, do fim do codigo para tras (e la que o ligador a poe).
  * O jogo pode estar parado na porta: no maximo SAL_ESPERA_MS somando todos os programas. */
 #define SAL_ESPERA_MS 1500
+/* Quanto codigo o programa tem: ele comeca na base, e as vagas moram nos dados, que vem depois. O campo de tamanho da
+ * lista do kernel nao serve (no 13.60 traz um ponteiro). */
+static uint64_t tamanho_do_codigo(pid_t pid, uint64_t base, uint64_t limite)
+{
+#define CODIGO(x) (kernel_get_vmem_protection(pid, (intptr_t)(x), CAR_PAGINA) > 0 && \
+                   kernel_get_vmem_protection(pid, (intptr_t)(x), CAR_PAGINA) & PROT_EXEC)
+    uint64_t a = 0, b = (limite - base) / CAR_PAGINA;
+    if (limite <= base || !CODIGO(base))
+        return 0;
+    while (b - a > 1) {              /* a pagina a tem codigo, a b nao */
+        const uint64_t m = a + (b - a) / 2;
+        if (CODIGO(base + m * CAR_PAGINA))
+            a = m;
+        else
+            b = m;
+    }
+#undef CODIGO
+    return (a + 1) * CAR_PAGINA;
+}
+
 static uint64_t tabela_de_saltos(pid_t pid, uint64_t base)
 {
     int q = 0;
@@ -362,13 +380,21 @@ static uint64_t tabela_de_saltos(pid_t pid, uint64_t base)
     if (s_t.salta[q].olhada)
         return s_t.salta[q].comeco;
     s_t.salta[q].olhada = 1;
-    const uint64_t texto = s_t.salta[q].texto & ~15ull, t0 = agora_ms();
+    const uint64_t t0 = agora_ms();
+    uint64_t limite = UINT64_MAX;
     size_t n = 0;
     for (size_t k = 0; k < s_t.vagas.n; k++)
-        if (s_t.vagas.v[k].base == base && s_t.vagas.v[k].num >= (int32_t)n)
-            n = (size_t)s_t.vagas.v[k].num + 1;
+        if (s_t.vagas.v[k].base == base && s_t.vagas.v[k].num >= 0) {
+            if ((size_t)s_t.vagas.v[k].num >= n)
+                n = (size_t)s_t.vagas.v[k].num + 1;
+            if (s_t.vagas.v[k].vaga < limite)
+                limite = s_t.vagas.v[k].vaga;
+        }
+    const uint64_t texto = n ? tamanho_do_codigo(pid, base, limite) : 0;
     uint64_t *vagas = n ? calloc(n, sizeof *vagas) : NULL, lidos = 0;
-    static uint8_t b[SAL_PEDACO];
+    static uint8_t b[SAL_PEDACO], visto[SAL_TAM];
+    uint64_t visto_em = 0;
+    uint32_t falhas = 0;
     if (!vagas || !texto || texto > 1ull << 30) {
         diga("saltos: programa em 0x%llx sem tabela para olhar (codigo 0x%llx, %zu saltos)", (unsigned long long)base,
              (unsigned long long)texto, n);
@@ -383,6 +409,18 @@ static uint64_t tabela_de_saltos(pid_t pid, uint64_t base)
         fim -= tam;
         if (ler(pid, base + fim, b, (size_t)tam) == 0)
             s_t.salta[q].comeco = sal_comeco(b, (size_t)tam, base + fim, base, vagas, n);
+        else
+            falhas++;
+        /* para o registro, se a tabela nao aparecer: um salto por uma das vagas, como ele e */
+        for (size_t i = 0; !s_t.salta[q].comeco && !visto_em && i + SAL_TAM <= tam; i++)
+            if (b[i] == 0xff && b[i + 1] == 0x25) {
+                const uint64_t v = base + fim + i + 6 + (uint64_t)(int64_t)sal_i32(b + i + 2);
+                for (size_t k = 0; k < n && !visto_em; k++)
+                    if (v == vagas[k]) {
+                        visto_em = base + fim + i;
+                        memcpy(visto, b + i, sizeof visto);
+                    }
+            }
         lidos += tam;
     }
     free(vagas);
@@ -390,6 +428,13 @@ static uint64_t tabela_de_saltos(pid_t pid, uint64_t base)
     diga("saltos: programa em 0x%llx, tabela %s (0x%llx), li %llu KB em %llu ms", (unsigned long long)base,
          s_t.salta[q].comeco ? "achada" : "NAO achada", (unsigned long long)s_t.salta[q].comeco, (unsigned long long)(lidos >> 10),
          (unsigned long long)(agora_ms() - t0));
+    if (!s_t.salta[q].comeco) {
+        char h[SAL_TAM * 3 + 1] = "nenhum";
+        for (int i = 0; visto_em && i < SAL_TAM; i++)
+            snprintf(h + i * 3, 4, "%02x ", visto[i]);
+        diga("saltos: codigo de %llu KB, %zu vagas a partir de 0x%llx, %u pedacos ilegiveis, um salto (0x%llx): %s",
+             (unsigned long long)(texto >> 10), n, (unsigned long long)limite, falhas, (unsigned long long)visto_em, h);
+    }
     return s_t.salta[q].comeco;
 }
 

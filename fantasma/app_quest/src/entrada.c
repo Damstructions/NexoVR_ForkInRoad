@@ -18,7 +18,7 @@ static XrPath s_mao[2];
 static XrSpace s_pega[2], s_mira[2];
 static uint32_t s_seq;
 static uint16_t s_centrar;
-static double s_juntos, s_options, s_tremendo[2];
+static double s_juntos, s_options, s_pedido_centro, s_tremendo[2];   /* s_pedido_centro: segura o Options pelo jogo ate aqui */
 static uint32_t s_fanq_visto;
 static int s_presente[2];
 static struct { float p[3], q[4]; double quando; int tem; } s_ultima[2];
@@ -287,7 +287,7 @@ void entrada_nova_sessao(void)
     s_seq = 0;
     memset(s_antes, 0, sizeof s_antes);
     memset(s_ultima, 0, sizeof s_ultima);
-    s_juntos = s_options = s_menu_desde = 0;
+    s_juntos = s_options = s_pedido_centro = s_menu_desde = 0;
     s_segura = 0;
     s_tremendo[0] = s_tremendo[1] = 0;
     pthread_mutex_lock(&g_ps5.trava);
@@ -299,11 +299,23 @@ void entrada_nova_sessao(void)
     pthread_mutex_unlock(&g_ps5.trava);
 }
 
+/* O Horizon Call of the Mountain para e pede "segure Options" para calibrar a posicao: recentralizar no Quest segura o
+ * Options por ele. So nos jogos conhecidos: nos outros o Options abre a pausa. */
+#define CENTRO_OPTIONS_MS 2500
+static int jogo_centraliza_com_options(void)
+{
+    if (!g_bib.aberto[0]) return 0;
+    for (int i = 0; i < g_bib.n; i++)
+        if (!strcmp(g_bib.jogos[i].id, g_bib.aberto)) return strstr(g_bib.jogos[i].nome, "Call of the Mountain") != NULL;
+    return 0;
+}
+
 /* o Quest recentrou (botao Meta segurado): como o "reset" do espaco na pagina */
 void entrada_recentrar(void)
 {
     memset(s_antes, 0, sizeof s_antes);
     s_centrar++;
+    if (jogo_centraliza_com_options()) s_pedido_centro = agora_ms() + CENTRO_OPTIONS_MS;
 }
 
 int entrada_maos_contagem(int m) { return atomic_exchange(&s_cont_maos[m], 0); }
@@ -400,7 +412,7 @@ static void enviar_maos(XrSession se, XrSpace chao, XrTime xt, double t, double 
      * (o NexoVR): nao dava para segurar. Centralizar fica no menu do NexoVR. */
     const int dois = s_presente[0] && s_presente[1] && booleano(se, a_stick_clique, 0) && booleano(se, a_stick_clique, 1);
     s_juntos = dois ? agora : 0;
-    s_options = dois ? agora + 1 : 0;
+    s_options = dois || agora < s_pedido_centro ? agora + 1 : 0;
     for (int m = 0; m < 2; m++) {
         uint8_t d[80] = {0};
         memcpy(d, "FANC", 4);
