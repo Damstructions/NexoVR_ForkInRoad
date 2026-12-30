@@ -15,6 +15,8 @@
 #define MAO_ADIANTE_US 45000   /* a regua honesta deu ~70 ms do Quest ao desenho; 30 deixava os sabres atrasados */
 #define MAO_HW_EXTRA_US 35000   /* modo hardware: ~100 ms medidos contra ~48 no software, menos o que a fila cortou */
 #define VIVA_US 500000
+#define ACC_MAX 60.0f                /* m/s2, about 6 g: more is the tracking jumping */
+#define ACC_LIVE_US 100000           /* no news for this long: the hand is taken as still */
 #define PAUSA_US 3000000             /* tirou o Quest e vestiu de novo */
 
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -41,7 +43,7 @@ static struct {
     uint64_t chegou, vale_em;
     int ligado, rastreado, apertado;
     uint8_t botoes, toques, gatilho, stick[2];
-    float pos[3], q[4], lin[3], ang[3];
+    float pos[3], q[4], lin[3], ang[3], acc[3];
 } s_mao[2];
 
 /* the bare hands' palms, in the Quest's space */
@@ -395,7 +397,15 @@ int cab_controle(const uint8_t *b, size_t n, uint64_t agora)
     s_mao[lado].stick[0] = b[78];
     s_mao[lado].stick[1] = b[79];
     if (rastreado) {
-        s_mao[lado].vale_em = (uint64_t)((int64_t)relogio + s.atraso_min);
+        /* What a Sense's accelerometer feels when the hand is pushed or pulled, from how its speed changes between two packets. */
+        const uint64_t vale_em = (uint64_t)((int64_t)relogio + s.atraso_min);
+        const int64_t dt = (int64_t)(vale_em - s_mao[lado].vale_em);
+        const int follows = !nova && dt >= 4000 && dt <= 50000;
+        for (int i = 0; i < 3; i++) {
+            const float a = follows ? (f[7 + i] - s_mao[lado].lin[i]) * 1e6f / (float)dt : 0;
+            s_mao[lado].acc[i] = follows ? 0.5f * (s_mao[lado].acc[i] + (a > ACC_MAX ? ACC_MAX : a < -ACC_MAX ? -ACC_MAX : a)) : 0;
+        }
+        s_mao[lado].vale_em = vale_em;
         memcpy(s_mao[lado].pos, f, 12);
         for (int i = 0; i < 4; i++)
             s_mao[lado].q[i] = f[3 + i] / norma;
@@ -511,6 +521,8 @@ int cab_controle_at(int lado, uint64_t t, fan_controle *o)
         memcpy(o->lin_vel, s_mao[lado].lin, 12);
         memcpy(o->ang_vel, s_mao[lado].ang, 12);
         para_jogo(o->pos, o->quat, o->lin_vel, o->ang_vel);
+        if (agora < s_mao[lado].chegou + ACC_LIVE_US)
+            fan_qrot(s.vira, s_mao[lado].acc, o->lin_acc);
     }
     pthread_mutex_unlock(&s_lock);
     return 1;

@@ -992,12 +992,19 @@ int fan_sceVrTracker2GetResult(const void *param, void *result)
         fan_controle c;
         fan_controle_at(handle - FAN_PAD_HANDLE, time, &c);
         uint8_t *r = result;
-        memset(r, 0, 0xa0);          /* o menor espaco que um app reserva para um controle */
+        /* 0xa0: o menor espaco que um app reserva para um controle. The longer request (0x30) has the longer answer, as for the
+         * head below: past 0xa0 the game used to read whatever was in its memory. The two instants at 0xa0 and 0xa8 are from
+         * Othervisor, by bps2414 (GPL-3.0-or-later, ps5/libraries/vrtracker2.c). */
+        memset(r, 0, size == 0x30 ? 0x1a8 : 0xa0);
         rastreio(r, handle, c.conectado && c.rastreado, time);
         memcpy(r + 0x60, c.pos, 12);
         memcpy(r + 0x70, c.quat, 16);
         memcpy(r + 0x80, c.lin_vel, 12);
         memcpy(r + 0x90, c.ang_vel, 12);
+        if (size == 0x30) {
+            memcpy(r + 0xa0, r + 0x10, 8);
+            memcpy(r + 0xa8, r + 0x10, 8);
+        }
         return 0;
     }
     if (handle != FAN_HMD_HANDLE)
@@ -1063,10 +1070,11 @@ static int lado_de(int handle) { return handle == FAN_PAD_HANDLE ? 0 : handle ==
 
 /* O giro e os sensores de um controle, como o Sense os da (Othervisor, de bps2414, GPL-3.0-or-later,
  * github.com/bps2414/othervisor, ps5/libraries/hooks.c e stream_pad.c): aceleracao (1 g para cima, visto do controle),
- * velocidade de giro (idem) e a orientacao. Sem eles o jogo via um controle caido e sem giro. */
+ * velocidade de giro (idem) e a orientacao. Sem eles o jogo via um controle caido e sem giro.
+ * The hand's own acceleration goes on top of the 1 g, as in a real sensor: with gravity alone, a hand that yanks looked still. */
 static void sensores(const fan_controle *c, uint8_t *acel, uint8_t *vel, uint8_t *giro)
 {
-    const float volta[4] = {-c->quat[0], -c->quat[1], -c->quat[2], c->quat[3]}, cima[3] = {0, 1, 0};
+    const float volta[4] = {-c->quat[0], -c->quat[1], -c->quat[2], c->quat[3]}, cima[3] = {c->lin_acc[0] / 9.81f, 1 + c->lin_acc[1] / 9.81f, c->lin_acc[2] / 9.81f};
     float a[3], g[3];
     fan_qrot(volta, cima, a);
     fan_qrot(volta, c->ang_vel, g);
@@ -1105,6 +1113,37 @@ int fan_scePadVrControllerReadState(int handle, void *state)
     return 0;
 }
 
+/* One log line for each time both grips were held together (a gun in two hands, a shotgun being pumped): how far apart the hands
+ * went, and how hard they moved, as the game was told. */
+static void two_hands(const fan_controle c[2], uint64_t now)
+{
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static uint64_t since;
+    static float near, far, speed, acc;
+    static int said;
+    pthread_mutex_lock(&lock);
+    if ((c[0].botoes & FAN_BT_L1) && (c[1].botoes & FAN_BT_R1) && c[0].rastreado && c[1].rastreado) {
+        float d = 0, v = 0, a = 0;
+        for (int i = 0; i < 3; i++) {
+            d += (c[0].pos[i] - c[1].pos[i]) * (c[0].pos[i] - c[1].pos[i]);
+            v += c[0].lin_vel[i] * c[0].lin_vel[i];
+            a += c[0].lin_acc[i] * c[0].lin_acc[i];
+        }
+        d = __builtin_sqrtf(d), v = __builtin_sqrtf(v), a = __builtin_sqrtf(a);
+        if (!since) since = now, near = far = d, speed = acc = 0;
+        if (d < near) near = d;
+        if (d > far) far = d;
+        if (v > speed) speed = v;
+        if (a > acc) acc = a;
+    } else if (since) {
+        if (said++ < 200)
+            fan_host_log("two hands: held %.1f s, %.0f to %.0f cm apart; left hand up to %.1f m/s and %.1f g", (double)(now - since) / 1e6,
+                         (double)near * 100, (double)far * 100, (double)speed, (double)acc / 9.81);
+        since = 0;
+    }
+    pthread_mutex_unlock(&lock);
+}
+
 /* Os dois controles de uma vez, 0x80 bytes: 0 botoes dos dois juntos, 4 e 5 analogico esquerdo, 8 e 9 o direito,
  * 0xc e 0xd gatilhos, 0x10 toques, 0x70 e 0x71 ligados. Tirado de como o HITMAN World of Assassination le a resposta
  * (eboot 01.038: a chamada em 0xf17996, com o buffer em +0x360 e o proximo em +0x3e0; "ligados" em 0xf178ae). */
@@ -1127,6 +1166,7 @@ int fan_scePadVrControllerReadCombinedState(int esq, int dir, void *state)
         r[0x70 + i] = r[0x72 + i] = c[i].conectado != 0;
     }
     const uint64_t agora_us = fan_host_now_us();
+    two_hands(c, agora_us);
     memcpy(r + 0x68, &agora_us, 8);
     const uint32_t botoes = c[0].botoes | c[1].botoes, toques = c[0].toques | c[1].toques | botoes;   /* quem aperta encosta */
     memcpy(r, &botoes, 4);
