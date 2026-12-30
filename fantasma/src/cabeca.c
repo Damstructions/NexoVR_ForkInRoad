@@ -84,6 +84,10 @@ uint32_t cab_centre_count(void)
     return n;
 }
 
+/* the head poses already given, see cab_pose */
+#define FIXAS 64
+static struct { uint64_t t, pedida; fan_pose p; } s_fixas[FIXAS];
+
 static void centrar(const float pos[3], const float q[4])
 {
     const float frente[3] = {0, 0, -1};
@@ -101,6 +105,7 @@ static void centrar(const float pos[3], const float q[4])
     s.centro[2] = pos[2];
     s.vezes++;
     s.pedido = 0;
+    memset(s_fixas, 0, sizeof s_fixas);   /* they count from the old centre, and the hands already follow the new one */
 }
 
 static void para_jogo(float pos[3], float q[4], float lin[3], float ang[3])
@@ -252,8 +257,6 @@ int cab_pacote(const uint8_t *b, size_t n, uint64_t agora, uint8_t resp[16])
 /* Mesmo instante, mesma resposta: o jogo pode pedir a pose do mesmo quadro mais de uma vez (para desenhar e para
  * anotar na camada). Se as respostas mudarem entre os pedidos, a imagem foi desenhada num giro e anotada noutro, e
  * a correcao do giro no Quest erra: ao virar a cabeca a imagem desloca e volta. */
-#define FIXAS 64
-static struct { uint64_t t, pedida; fan_pose p; } s_fixas[FIXAS];
 static unsigned s_n_fixa;
 static struct { uint64_t pedidos, repetidos, desde; float soma_graus, maior_graus; } s_giro;
 static float graus_entre(const float a[4], const float b[4])
@@ -270,7 +273,6 @@ void cab_centrar(void)
     pthread_mutex_lock(&s_lock);
     if (s.st.sessao) {
         centrar(s.pos, s.q);
-        memset(s_fixas, 0, sizeof s_fixas);
     } else
         s.pedido = 1;
     pthread_mutex_unlock(&s_lock);

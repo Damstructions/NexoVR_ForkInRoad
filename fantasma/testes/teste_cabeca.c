@@ -178,6 +178,20 @@ int main(int argc, char **argv)
             CHECK(cab_avisar_centro() == 1 && cab_avisar_centro() == 0);   /* the person's own, from above; the game's add none */
             fan_pose_at(now, &p);
         }
+        {   /* the person centres: the head is asked for the same instant again and must already count from the new centre */
+            const uint16_t ask = 4321;
+            const float away[3] = {2.5f, 1.3f, 1.0f};
+            fan_pose q1;
+            fan_pose_at(now, &q1);
+            montar(b, 800, 8, 800000, 0); memcpy(b + 14, &ask, 2); memcpy(b + 24, away, 12); memset(b + 52, 0, 24);
+            CHECK(cab_pacote(b, 80, now, r) == 1);
+            fan_pose_at(now, &q1);
+            CHECK(q1.centro == cab_centre_count() && fabsf(q1.pos[0]) < 1e-3f && fabsf(q1.pos[2]) < 1e-3f);
+            CHECK(cab_avisar_centro() == 1);
+            montar(b, 801, 8, 801000, 0); memcpy(b + 14, &(uint16_t){1180}, 2); memcpy(b + 24, lado, 12); memset(b + 52, 0, 24); now += 1000;
+            CHECK(cab_pacote(b, 80, now, r) == 1 && cab_avisar_centro() == 1);
+            fan_pose_at(now, &p);
+        }
         uint8_t rr[0x100], gg[0x20] = {0x20};
         const int32_t h = FAN_HMD_HANDLE;
         memcpy(gg + 4, &h, 4); memcpy(gg + 16, &now, 8);
