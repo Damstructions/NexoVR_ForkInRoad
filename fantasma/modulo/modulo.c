@@ -1016,6 +1016,11 @@ static int h_sceVrTracker2GetResult(const void *p, void *r)
     const int rc = fan_sceVrTracker2GetResult(p, r);
     uint32_t ap = 0;
     if (p) memcpy(&ap, (const uint8_t *)p + 4, 4);
+#ifdef FAN_READER
+    extern void fan_reader(const char *what, const void *back);
+    if (nosso((int)ap))
+        fan_reader("hands", __builtin_return_address(0));
+#endif
     if (ap == 0xe020000)             /* so a cabeca vai para o rastro: as maos triplicariam as linhas */
         rastro_sai(R_POSE, ap, 0, rc);
     else

@@ -96,6 +96,7 @@ typedef struct {
     uint32_t botoes, toques;         /* bits do scePad, FAN_BT_* */
     uint8_t stick[2], gatilho;       /* 128 = centro, y para baixo; 0..255 */
     float pos[3], quat[4], lin_vel[3], ang_vel[3];
+    float lin_acc[3];                /* m/s2, without gravity, in the game's space */
 } fan_controle;
 enum {
     FAN_BT_CREATE = 0x1, FAN_BT_L3 = 0x2, FAN_BT_R3 = 0x4, FAN_BT_OPTIONS = 0x8, FAN_BT_L2 = 0x100,

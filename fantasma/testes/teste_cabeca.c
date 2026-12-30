@@ -116,7 +116,32 @@ int main(int argc, char **argv)
         fan_qrot(q, tras, v); CHECK(fabsf(asinf(v[1]) * 57.29578f + 32.0f) < 0.1f);  /* 32 graus abaixo da mira */
         CHECK(fan_scePadVrControllerSetVibration(dir, 200) == 0 && fan_scePadVrControllerSetVibration(dir, 0) == 0);
         CHECK(fan_vibracao(1) == 200 && fan_vibracao(1) == 0 && fan_vibracao(0) == 0);   /* o toque curto nao se perde */
-        const uint32_t s2 = 10, outra = 99; memcpy(m + 4, &s2, 4); memcpy(m + 8, &outra, 4); CHECK(cab_controle(m, 80, now) == 0);
+        {   /* the longer request: nothing left over from the game's memory, and nothing written past the answer */
+            uint8_t g3[0x30] = {0x30}, r3[0x1a8 + 8];
+            const uint64_t tag = 0x1122334455667788ull; const uint32_t speeds = 3;
+            memcpy(g3 + 0x20, &tag, 8);
+            memset(r3, 0xee, sizeof r3); memcpy(g3 + 4, &dir, 4); memcpy(g3 + 16, &depois, 8);
+            CHECK(fan_sceVrTracker2GetResult(g3, r3) == 0 && !memcmp(r3 + 0x60, res + 0x60, 0x40));
+            CHECK(!memcmp(r3 + 0xa0, &depois, 8) && !memcmp(r3 + 0xa8, &depois, 8) && r3[0x1a8] == 0xee);
+            for (int i = 0xb0; i < 0x1a8; i++) CHECK(r3[i] == 0);
+            CHECK(!memcmp(r3 + 0x58, &tag, 8) && !memcmp(r3 + 0x54, &speeds, 4) && !memcmp(res + 0x54, &speeds, 4));
+        }
+        {   /* the hand is pulled back along the game's axes: the sensor says so on top of gravity, and calms down after */
+            float a0[3], a1[3], up = 0, d = 0;
+            CHECK(fan_scePadVrControllerReadCombinedState(esq, dir, dois) == 0); memcpy(a0, dois + 0x18 + 12, 12);
+            for (int i = 0; i < 3; i++) up += a0[i] * a0[i];
+            CHECK(fabsf(up - 1) < 1e-3f);                                            /* one packet only: 1 g */
+            const uint32_t sa = 10; const uint64_t ra = rel + 10000; const float va = 0;
+            memcpy(m + 4, &sa, 4); memcpy(m + 16, &ra, 8); memcpy(m + 52, &va, 4);   /* 1 m/s to a stop in 10 ms: 100 m/s2, held to 60, halved */
+            CHECK(cab_controle(m, 80, now) == 1 && fan_scePadVrControllerReadCombinedState(esq, dir, dois) == 0);
+            memcpy(a1, dois + 0x18 + 12, 12);
+            for (int i = 0; i < 3; i++) d += (a1[i] - a0[i]) * (a1[i] - a0[i]);
+            CHECK(fabsf(sqrtf(d) - 30.0f / 9.81f) < 0.01f);
+            now += 150000; CHECK(fan_scePadVrControllerReadCombinedState(esq, dir, dois) == 0); memcpy(a1, dois + 0x18 + 12, 12);
+            for (int i = 0; i < 3; i++) CHECK(fabsf(a1[i] - a0[i]) < 1e-3f);
+            now -= 150000;
+        }
+        const uint32_t s2 = 11, outra = 99; memcpy(m + 4, &s2, 4); memcpy(m + 8, &outra, 4); CHECK(cab_controle(m, 80, now) == 0);
         memcpy(m + 8, &ses, 4); memset(m + 24, 0xff, 4); CHECK(cab_controle(m, 80, now) == 0);     /* NaN */
         now += 600000; CHECK(fan_scePadVrControllerReadState(dir, st) == 0 && !st[0x40] && !st[1] && !st[9]);
         now -= 600000;

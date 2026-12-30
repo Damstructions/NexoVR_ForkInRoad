@@ -887,6 +887,31 @@ static int entrar_pela_porta(pid_t pid)
 }
 
 /* -- com o jogo aberto --------------------------------------------------------------- */
+#ifdef FAN_READER
+/* Test builds only: the code around each place that reads the controllers (src/fantasma.c, fan_reader). Only reads. */
+static void show_readers(pid_t pid, const char *log)
+{
+    enum { BEFORE = 0x100, ALL = 0x700, LINE = 64 };
+    static uint8_t code[ALL];
+    for (const char *p = log; (p = strstr(p, "reader of ")) != NULL; p++) {
+        const char *hex = strstr(p, ": 0x"), *end = strchr(p, '\n');
+        const char *dot = strchr(p, '.');
+        if (!hex || !dot || hex > dot || (end && dot > end))
+            continue;
+        const uint64_t at = strtoull(hex + 2, NULL, 16);
+        if (at < 0x10000 || ler(pid, at - BEFORE, code, sizeof code) != 0) {
+            diga("code: 0x%llx cannot be read", (unsigned long long)at);
+            continue;
+        }
+        for (int i = 0; i < ALL; i += LINE) {
+            char line[LINE * 2 + 1];
+            for (int k = 0; k < LINE; k++)
+                snprintf(line + 2 * k, 3, "%02x", code[i + k]);
+            diga("code: %+05d %s", i - BEFORE, line);
+        }
+    }
+}
+#endif
 static void passar_log(pid_t pid, uint64_t *lido)
 {
     const mod_cabecalho *c = (const mod_cabecalho *)(s_m.copia + s_m.cabecalho);
@@ -901,6 +926,9 @@ static void passar_log(pid_t pid, uint64_t *lido)
     if (ler(pid, log + i, b, a) != 0 || (n > a && ler(pid, log, b + a, n - a) != 0))
         return;
     b[n] = 0;
+#ifdef FAN_READER
+    show_readers(pid, b);
+#endif
     if (strstr(b, "falta no jogo: "))
         s_falta_arquivo = 1;
     if (s_log) {
