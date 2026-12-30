@@ -18,6 +18,8 @@ SteamVR's.
   | Y / B | D-pad up, left or right / B, X or Y |
   | Menu (left) | View |
 
+- **Controller offset:** if a game holds the controllers at the wrong angle, tap the menu button, then "Controller offset". Tilt, turn,
+  distance and height change while the game shows the result, and are kept for that game only (`src/game_offsets.h`). Quest has it too.
 - **Hand tracking is off:** SteamVR makes hands up from the controllers, and the app would take them for bare hands and switch the
   controllers off.
 - **Picture:** starts at 2304x2534 per eye and adjusts by measurement. If SteamVR refuses foveated images, it goes on without them.
