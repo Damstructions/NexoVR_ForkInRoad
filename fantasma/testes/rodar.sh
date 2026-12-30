@@ -39,4 +39,5 @@ gcc -std=gnu11 -Wall -Wextra -fsanitize=address,undefined -O1 -g teste_relatos.c
 if [ -f ../build/testes/ndk/jni.h ]; then
 gcc -std=gnu11 -Wall -Wextra -fsanitize=address,undefined -O1 -g -Ifalso_android -I../build/testes/ndk teste_atualizar.c -o ../build/testes/teste_atualizar -lm -lpthread -Wl,--unresolved-symbols=ignore-all
 ../build/testes/teste_atualizar
+sh ./rodar_tunel.sh
 fi

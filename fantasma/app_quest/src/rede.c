@@ -277,6 +277,7 @@ static void *controle(void *x)
             struct sockaddr_in de;
             socklen_t k = sizeof de;
             const int fd = accept(ouvinte, (struct sockaddr *)&de, &k);
+            de.sin_addr.s_addr = rede_origem(de.sin_addr.s_addr);
             if (fd >= 0 && !rede_aceito(de.sin_addr.s_addr)) close(fd);
             else if (fd >= 0) {
                 const int sim = 1;

@@ -22,6 +22,7 @@ extern atualizar_t g_atu;
 
 void atu_iniciar(void *atividade);          /* ANativeActivity */
 void atu_enviar(void);                      /* manda o programa que vem dentro do app ao g_atu.ps5 */
+uint32_t atu_ps5_conhecido(void);          /* o PS5 de agora ou o ultimo que respondeu; 0 = nenhum */
 int atu_ip(const char *texto);              /* endereco digitado: 0 = vai conferir, -1 = nao e da rede de casa */
 void atu_baixar(void);                      /* baixa e instala g_atu.nova */
 void atu_java_relato(const char *url, const char *arquivo, char *codigo, size_t n);   /* de qualquer linha; codigo vazio = nao deu */

@@ -644,6 +644,11 @@ static void relatar(double s, int quadros_xr)
         prontos0 = p;
         g_falhou = 0;
     }
+    {
+        char t[96];
+        tunel_estado(t, sizeof t);
+        LOGI("tunel: %s; library %s", t, biblio_ligada() ? "connected" : "not connected");
+    }
     LOGI("tela: %dx%d por olho, GPU %.1f ms por desenho, %.1f reaproveitados por s (batida %.1f ms)", X.w, X.h, X.gpu_n ? X.gpu_soma / X.gpu_n : 0.0, X.repetidos / fs,
          hz_agora() > 0 ? 1000.0 / (double)hz_agora() : 0.0);
     const double gpu = X.gpu_n ? X.gpu_soma / X.gpu_n : 0;
@@ -894,7 +899,7 @@ static void *vigiar_cabo(void *x)
     int antes = -2, tentar = 0, sobras = 0;
     for (;; sleep(2)) {
         if ((*e)->PushLocalFrame(e, 32) != 0) { (*e)->ExceptionClear(e); continue; }
-        const int agora = usb_ligado(e, a->clazz);
+        const int agora = ap_frame(g_modelo.tipo) ? 0 : usb_ligado(e, a->clazz);   /* the Frame's USB does not reach Android */
         atomic_store(&g_bateria, ler_bateria(e, a->clazz));
         (*e)->PopLocalFrame(e, NULL);
         if (agora != antes) {
@@ -926,11 +931,13 @@ void android_main(struct android_app *app)
 {
     app->onAppCmd = ao_comando;
     LOGI("NexoVR " APP_VERSAO ": comecando (portas %d UDP/TCP, %d TCP; som na %d do PS5)", PORTA_CONTROLE, PORTA_VIDEO, PORTA_SOM);
+    diario_arquivo(app->activity->externalDataPath);
     ver_modelo();
     ajustes_ler(app->activity->externalDataPath);
     rede_iniciar(app->activity->externalDataPath);
     biblio_iniciar();
     atu_iniciar(app->activity);
+    tunel_iniciar();
     video_iniciar();
     som_iniciar();
     pthread_t tc;

@@ -1495,6 +1495,21 @@ uint32_t residente_ip_quest(void)
     return ip ? ip : ip_do_arquivo(PASTA "/pc.txt");
 }
 int biblioteca_ligada(void);
+void residente_quest_em(uint32_t ip)   /* ouvir_quest e tunel.c */
+{
+    if (!ip || ip == s_ouvido)
+        return;
+    s_ouvido = ip;
+    char t[INET_ADDRSTRLEN];
+    const struct in_addr a = {.s_addr = ip};
+    inet_ntop(AF_INET, &a, t, sizeof t);
+    diga("achar: Quest em %s", t);
+    FILE *f = fopen(PASTA "/quest.txt", "w");
+    if (f) {
+        fprintf(f, "%s\n", t);
+        fclose(f);
+    }
+}
 static void *ouvir_quest(void *x)
 {
     (void)x;
@@ -1528,15 +1543,7 @@ static void *ouvir_quest(void *x)
         }
         if (n < 8 || memcmp(b, "NXVR", 4) || de.sin_addr.s_addr == s_ouvido || biblioteca_ligada())
             continue;
-        s_ouvido = de.sin_addr.s_addr;
-        char t[INET_ADDRSTRLEN];
-        inet_ntop(AF_INET, &de.sin_addr, t, sizeof t);
-        diga("achar: Quest em %s", t);
-        FILE *f = fopen(PASTA "/quest.txt", "w");
-        if (f) {
-            fprintf(f, "%s\n", t);
-            fclose(f);
-        }
+        residente_quest_em(de.sin_addr.s_addr);
     }
     return NULL;
 }
@@ -1592,6 +1599,7 @@ static void sair_do_antigo(const char *vivo, const char *sair)
 
 void biblioteca_preparar(void);
 void biblioteca_iniciar(void);
+void tunel_iniciar(void);
 static void ler_pc(void) { s_pc = residente_ip_quest(); }
 
 /* A captura de video e som do PS5 (modo hardware e som do jogo) e um programa a parte, por seguranca: se ela cair, o
@@ -1679,6 +1687,7 @@ int main(void)
     pthread_t ta;
     if (pthread_create(&ta, NULL, ouvir_quest, NULL) == 0)
         pthread_detach(ta);
+    tunel_iniciar();        /* os oculos que o PS5 nao consegue chamar (Steam Frame) */
     cabo_iniciar();         /* o Quest no USB do console, se houver */
     vr1_iniciar();          /* o programa dos jogos de PS VR1 */
     biblioteca_iniciar();   /* a lista de jogos e o "abrir" do menu do Quest */

@@ -46,11 +46,11 @@ fi
 bash construir_captura.sh > /dev/null
 # e o programa dos jogos de PS VR1 tambem
 bash construir_vr1.sh > /dev/null
-for f in main pt vr1 biblioteca cabo cabo_chave cabo_ps5; do
+for f in main pt vr1 biblioteca cabo cabo_chave cabo_ps5 tunel; do
     "$LLVM/clang" "${COMUM[@]}" -fvisibility-nodllstorageclass=default -femulated-tls ${TV120:+-DFAN_TV120} -c residente/$f.c -o $B/res_$f.o
 done
 "$LLVM/ld.lld" -m elf_x86_64 -pie -T "$S/ldscripts/elf_x86_64.x" --eh-frame-hdr -z max-page-size=0x4000 \
-    -mllvm -emulated-tls -L "$S/target/lib" -o build/NexoVR-PS5.elf "$S/target/lib/crt1.o" $B/res_main.o $B/res_pt.o $B/res_vr1.o $B/res_biblioteca.o $B/res_cabo.o $B/res_cabo_chave.o $B/res_cabo_ps5.o \
+    -mllvm -emulated-tls -L "$S/target/lib" -o build/NexoVR-PS5.elf "$S/target/lib/crt1.o" $B/res_main.o $B/res_pt.o $B/res_vr1.o $B/res_biblioteca.o $B/res_cabo.o $B/res_cabo_chave.o $B/res_cabo_ps5.o $B/res_tunel.o \
     -lc -lkernel_sys -lSceLibcInternal -lSceNet --hash-style=gnu
 "$LLVM/llvm-nm" -D -u build/NexoVR-PS5.elf | awk '{print $2}' | tr '\n' ' '; echo
 ls -l $B/modulo.elf build/NexoVR-PS5.elf
