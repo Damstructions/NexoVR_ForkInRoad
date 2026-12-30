@@ -96,6 +96,11 @@ static void lembrar(uint32_t ip)
     fputs(inet_ntop(AF_INET, &ip, t, sizeof t), f);
     fclose(f);
 }
+uint32_t atu_ps5_conhecido(void)
+{
+    const uint32_t v = rede_ip_ps5(), a = atomic_load(&g_atu.ps5);
+    return v && v != htonl(INADDR_LOOPBACK) ? v : a ? a : lembrado();
+}
 static uint32_t varrer(void)   /* os vizinhos da mesma rede: ate 254 enderecos */
 {
     struct ifaddrs *l = NULL;

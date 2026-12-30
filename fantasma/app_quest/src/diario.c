@@ -15,6 +15,34 @@ static char s_anel[CABE];
 static size_t s_ini, s_tem;
 static pthread_mutex_t s_trava = PTHREAD_MUTEX_INITIALIZER;
 
+/* The live file: each line goes out at once, so that a crash loses nothing. Without network addresses, like the report. */
+#define VIVO_CABE (4u << 20)
+static FILE *s_vivo;
+static size_t s_vivo_n;
+static char s_pasta[400];
+static void sem_enderecos(FILE *f, const char *b, size_t n);
+static void vivo_abrir(void)
+{
+    char a[480], b[480];
+    snprintf(a, sizeof a, "%s/NexoVR-log.txt", s_pasta);
+    snprintf(b, sizeof b, "%s/NexoVR-log-previous.txt", s_pasta);
+    rename(a, b);
+    s_vivo = fopen(a, "w");
+    s_vivo_n = 0;
+    if (s_vivo) fputs("NexoVR " APP_VERSAO " log\n", s_vivo);
+}
+static void vivo_linha(const char *l, size_t n)   /* com a trava */
+{
+    if (!s_vivo) return;
+    if ((s_vivo_n += n) > VIVO_CABE) {
+        fclose(s_vivo);
+        vivo_abrir();
+        if (!s_vivo) return;
+    }
+    sem_enderecos(s_vivo, l, n);
+    fflush(s_vivo);
+}
+
 void diario(int prio, const char *f, ...)
 {
     char l[1200];
@@ -31,6 +59,7 @@ void diario(int prio, const char *f, ...)
     strcat(l, "\n");
     const size_t n = strlen(l);
     pthread_mutex_lock(&s_trava);
+    vivo_linha(l, n);
     for (size_t i = 0; i < n; i++) {
         s_anel[(s_ini + s_tem) % CABE] = l[i];
         if (s_tem < CABE) s_tem++;
@@ -56,6 +85,36 @@ static void sem_enderecos(FILE *f, const char *b, size_t n)
         if (grupos == 4 && (i == 0 || !num(b[i - 1]))) { fputs("x.x.x.x", f); i = j; }
         else fputc(b[i++], f);
     }
+}
+
+void diario_arquivo(const char *pasta)
+{
+    if (!pasta) { LOGW("log: no folder for the file"); return; }
+    static char b[CABE + 1];
+    pthread_mutex_lock(&s_trava);
+    snprintf(s_pasta, sizeof s_pasta, "%s", pasta);
+    vivo_abrir();
+    for (size_t i = 0; i < s_tem; i++) b[i] = s_anel[(s_ini + i) % CABE];   /* o que ja se disse antes de ter a pasta */
+    b[s_tem] = 0;
+    vivo_linha(b, s_tem);
+    const int ok = s_vivo != NULL;
+    pthread_mutex_unlock(&s_trava);
+    if (ok) LOGI("log: writing %s/NexoVR-log.txt", pasta);
+    else LOGW("log: could not write in %s", pasta);
+}
+void diario_ps5(const uint8_t *d, uint32_t n)
+{
+    char a[480], *b = s_pasta[0] && n ? malloc((size_t)n + 1) : NULL;
+    if (!b) return;
+    memcpy(b, d, n);
+    b[n] = 0;
+    snprintf(a, sizeof a, "%s/NexoVR-log-PS5.txt", s_pasta);
+    FILE *f = fopen(a, "w");
+    if (f) {
+        sem_enderecos(f, b, n);
+        fclose(f);
+    }
+    free(b);
 }
 
 static char s_arquivo[480];

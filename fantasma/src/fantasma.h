@@ -33,6 +33,8 @@ extern volatile unsigned fan_frame_us;
  * cabeca conta a partir de onde estava ao centralizar (centro na altura dos olhos, nao no chao); 4 = ignora o
  * pedido do jogo de centralizar; 8 = a cabeca nao sai do centro (so gira). Temporario: prova do Out of Bounds. */
 extern volatile unsigned fan_ao_vivo;
+#include "game_fixes.h"
+extern volatile unsigned fan_fixes;                    /* what this game gets: FIX_* of game_fixes.h; 0 = nothing special */
 /* A referencia que o jogo escolheu para as posicoes (sceVrTracker2SetCoordinateSystem): 0 o chao sob a cabeca, 1 os olhos
  * de quem centralizou (jogos sentados), 2 a sala. So a 1 muda a altura: as posicoes passam a contar a partir dos olhos. */
 extern volatile int fan_coordenadas;
@@ -79,7 +81,9 @@ typedef struct {
     uint8_t formato;                 /* como a TV o mostra: 0 = inteiro, igual; ver cabeca.h */
     uint8_t inteira;                 /* modo hardware: 1 = a imagem da TV traz so este quadro, na altura toda (jogo a 60);
                                         0 = dois quadros por imagem, um em cada metade (jogo acima de 60) */
-    uint8_t plana;                   /* 1 = o jogo mandou uma tela plana (camada 0x12, SetParamWithBuffer): t_plana */
+    uint8_t plana;                   /* 1 = o jogo mandou uma tela plana (camada 0x12, SetParamWithBuffer): t_plana;
+                                        2 = a mesma pelo SetParam comum: a textura e a da camada registrada num_mundo */
+    uint8_t sem_mundo;               /* 1 = so paineis (0x11): preto no lugar do mundo */
     uint8_t painel;                  /* 1 = a camada de cima e um painel plano (camada 0x11): uma textura so, sem curvas */
     uint8_t aviso, num_aviso;        /* painel plano (camada 0x11) por cima da camada de cima: 0 = nao ha; senao como painel */
     float tan3[2][4], recorte3[2][4]; /* onde ele fica em cada olho e o pedaco da textura (o "carregando" do HITMAN) */
@@ -96,6 +100,7 @@ typedef struct {
     uint32_t botoes, toques;         /* bits do scePad, FAN_BT_* */
     uint8_t stick[2], gatilho;       /* 128 = centro, y para baixo; 0..255 */
     float pos[3], quat[4], lin_vel[3], ang_vel[3];
+    float lin_acc[3];                /* m/s2, without gravity, in the game's space */
 } fan_controle;
 enum {
     FAN_BT_CREATE = 0x1, FAN_BT_L3 = 0x2, FAN_BT_R3 = 0x4, FAN_BT_OPTIONS = 0x8, FAN_BT_L2 = 0x100,

@@ -34,7 +34,7 @@ static inline void ci_tamanho(const uint32_t *t, uint32_t *l, uint32_t *a)
     *a = ((t[2] >> 14) & 0x3fffu) + 1;
 }
 /* Devolve quantas camadas ficaram; 0 = nada que saibamos desenhar. */
-static inline int ci_traduzir(const uint8_t *b, int n, ci_quadro *o)
+static inline int ci_traduzir(const uint8_t *b, int n, ci_quadro *o, unsigned panels)
 {
     memset(o, 0, sizeof *o);
     if (!b || n < 1)
@@ -70,6 +70,7 @@ static inline int ci_traduzir(const uint8_t *b, int n, ci_quadro *o)
             memcpy(s + 0x20, b + 0xa8, 16);
             memcpy(s + 0x30, b + 0xb8, 4);
             memcpy(s + 0x34, b + 0xbc, 36);
+            serve |= panels != 0;    /* FIX_FLAT_SCENES: so paineis tambem serve, o fundo fica preto */
         }
         memcpy(s, &tipo, 4);
         memcpy(s + 4, &num, 4);

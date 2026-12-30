@@ -3,6 +3,7 @@
  * A porta 47362: o residente do PS5 liga e conta os jogos de PS VR2 (nome e capa) e qual
  * esta aberto; daqui vai o pedido de abrir um jogo. Formato em fantasma/residente/biblioteca.c. */
 #include "nexo.h"
+#include "aparelho.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -122,6 +123,7 @@ static void mensagem(const char *tag, const uint8_t *d, uint32_t n)
     }
     if (!memcmp(tag, "NXRL", 4)) {
         diario_anexar(d, n);
+        diario_ps5(d, n);
         LOGI("relatorio: chegou o registro do PS5, %u bytes", n);
         return;
     }
@@ -211,6 +213,11 @@ static void *servir(void *x)
         } else if (s_fd >= 0 && agora - disse > 2000) {
             disse = agora;
             pedir("NXVV");
+            static double registro;      /* Steam Frame: the PS5's log goes into a file next to ours, without adb */
+            if (ap_frame(g_modelo.tipo) && agora - registro > 60000) {
+                registro = agora;
+                pedir("NXRL");
+            }
         }
         struct pollfd p[2] = {{.fd = ouvinte, .events = POLLIN}, {.fd = s_fd, .events = POLLIN}};
         if (poll(p, s_fd >= 0 ? 2 : 1, 1000) <= 0) continue;
@@ -218,6 +225,7 @@ static void *servir(void *x)
             struct sockaddr_in de;
             socklen_t k = sizeof de;
             const int fd = accept(ouvinte, (struct sockaddr *)&de, &k);
+            de.sin_addr.s_addr = rede_origem(de.sin_addr.s_addr);
             if (fd >= 0 && !rede_aceito(de.sin_addr.s_addr)) close(fd);
             else if (fd >= 0) {
                 const int sim = 1;

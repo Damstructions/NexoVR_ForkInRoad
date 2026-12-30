@@ -158,6 +158,79 @@ int main(void)
         }
         CHECK(fan_sceHmd2ReprojectionSetParam(0, base + 45, &pr, NULL) != 0);   /* quadro que o BeginFrame nao comecou */
     }
+    {   /* cenas: tela plana registrada, so paineis, mundo preso ao rosto, e um conjunto solto com outro em uso */
+        static uint8_t c[3][0x148];
+        void *imgs[12] = {0};
+        fan_quadro u;
+        fan_pose cab;
+        uint64_t f = 2000, p = 0;
+        fan_fixes = game_fixes("PPSA07411");
+#define QUADRO(n, im) do { const struct { const void *c; int32_t quantas; } pr = {c, n}; now += 2 * FAN_FRAME_US; f++;                  \
+        CHECK(fan_sceHmd2ReprojectionBeginFrame(f) == 0 && fan_sceHmd2ReprojectionGetPredictedDisplayTime(f, &p) == 0);          \
+        CHECK(fan_sceHmd2ReprojectionSetParam(im, p, &pr, NULL) == 0 && fan_sceVideoOutSubmitFlip(vh, im, 1, (int64_t)p) == 0);   \
+        fan_ultimo_quadro(&u); fan_pose_at(p, &cab); CHECK(u.quadro == f && u.imagem == im); } while (0)
+        CHECK(fan_sceVideoOutRegisterBuffers2(vh, 1, 3, imgs, 3, NULL, 0, NULL) == 0);
+        const float g[4] = {0, 0, 0, 1}, tg = 1.25f;
+        c[0][0] = 0x10;
+        memcpy(c[0] + 0x74, g, 16);
+        memcpy(c[0] + 0x48, &tg, 4);
+        QUADRO(1, 0);
+        CHECK(!u.plana && !u.sem_mundo && u.quat[3] == 1.0f && u.tan[0][0] == 1.25f);      /* o mundo comum segue igual */
+        c[0][0x9c] = 1;
+        QUADRO(1, 0);
+        CHECK(!memcmp(u.quat, cab.quat, 16) && !memcmp(u.pos, cab.pos, 12) && u.tan[0][0] == 1.25f);
+        memset(c, 0, sizeof c);
+        const uint32_t tam[2] = {1920, 1080}, ficha[4] = {0x1000, 56u << 20, 0, 9u << 28 | 0xfac};
+        c[0][0] = 0x12, c[0][4] = 2;
+        const uint32_t re4[10] = {1, 1, 0x92, 0xfff000, 0x5500000, 0, 1, 1, 0, 0};   /* a camada que o Resident Evil 4 manda (medida) */
+        memcpy(c[0] + 8, re4, sizeof re4);
+        QUADRO(1, 3);
+        CHECK(u.plana == 2 && u.num_mundo == 2 && !u.sem_mundo && u.tan[0][0] == 0.7f && u.recorte[1][2] == 1);
+        const uint32_t meia[4] = {960, 1080, 480, 0};
+        memcpy(c[0] + 8, tam, 8), memcpy(c[0] + 0x20, meia, 16);
+        QUADRO(1, 3);
+        CHECK(u.plana == 2 && u.recorte[1][0] == 0.25f && u.recorte[1][2] == 0.5f && u.recorte[1][3] == 1);
+        memcpy(c[0] + 8, ficha, 16);
+        QUADRO(1, 3);
+        CHECK(u.plana == 1 && u.num_mundo == 0 && !memcmp(u.t_plana, ficha, 16));
+        memset(c, 0, sizeof c);
+        for (int i = 0; i < 2; i++) {
+            const uint32_t rec[4] = {960, 540, 0, 0};
+            const float lugar[9] = {i ? 1.0f : 3.2f, i ? 0.2f : 1.8f, 0, i ? -0.8f : 0, -2, 0, 0, 0, 1};
+            c[i][0] = 0x11, c[i][4] = (uint8_t)i, c[i][0x30] = 2;
+            memcpy(c[i] + 8, tam, 8), memcpy(c[i] + 0x20, rec, 16), memcpy(c[i] + 0x34, lugar, 36);
+        }
+        QUADRO(1, 4);                    /* so o filme */
+        float k[4];
+        fan_campo(k);
+        CHECK(u.sem_mundo && !u.plana && u.num_mundo == 0xff && u.num_cima == 0 && u.painel == 3 && !u.aviso);
+        CHECK(!memcmp(u.quat, cab.quat, 16) && !memcmp(u.tan[0], k, 16) && u.tan[1][0] == k[1] && u.recorte[0][2] == 1);
+        CHECK(fabsf(u.tan2[0][0] + u.tan2[0][1] - 1.6f) < 1e-5f && fabsf(u.tan2[0][2] - 0.45f) < 1e-5f && u.recorte2[0][2] == 0.5f);
+        QUADRO(2, 5);                    /* o filme e a legenda por cima */
+        CHECK(u.sem_mundo && u.num_cima == 0 && u.painel == 3 && u.num_aviso == 1 && u.aviso == 3 && u.tan3[0][2] < 0);
+        CHECK(fan_sceVideoOutUnregisterBuffers(vh, 0) == 0);
+        CHECK(fan_sceVideoOutSubmitFlip(vh, 0, 1, 1) != 0);
+        QUADRO(1, 3);                    /* o conjunto 1 continua valendo */
+        c[0][0] = 0x10;                  /* de volta ao mundo: nada da cena sobra */
+        memcpy(c[0] + 0x74, g, 16);
+        QUADRO(1, 3);
+        CHECK(!u.sem_mundo && !u.plana && !u.painel && !u.aviso);
+        fan_fixes = 0;                   /* any other game: as before the fix */
+        CHECK(fan_sceVideoOutRegisterBuffers2(vh, 0, 0, imgs, 3, NULL, 0, NULL) == 0);
+        c[0][0x9c] = 1;
+        QUADRO(1, 3);
+        CHECK(u.quat[3] == 1.0f && !u.pos[0]);
+        memset(c, 0, sizeof c);
+        c[0][0] = 0x12, c[0][4] = 2;
+        memcpy(c[0] + 8, re4, sizeof re4);
+        QUADRO(1, 3);
+        CHECK(u.plana == 1 && u.num_mundo == 0);
+        c[0][0] = 0x11;
+        QUADRO(1, 3);
+        CHECK(!u.sem_mundo && !u.plana);
+        CHECK(fan_sceVideoOutUnregisterBuffers(vh, 0) == 0 && fan_sceVideoOutSubmitFlip(vh, 3, 1, 1) != 0);
+        CHECK(!game_fixes("PPSA05666") && !game_fixes("") && game_fixes("PPSA07412") == game_fixes("PPSA07411"));
+    }
     printf("%s: 36000 quadros, giro %.1f a %.1f graus, esperas de fila %d, %d linhas de log\n",
            fails ? "FALHOU" : "OK", ymin, ymax, full, logs);
     return fails != 0;

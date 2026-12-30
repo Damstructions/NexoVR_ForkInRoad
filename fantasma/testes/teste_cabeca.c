@@ -38,6 +38,7 @@ static void montar(uint8_t *b, uint32_t seq, uint32_t ses, uint64_t rel, double 
 int main(int argc, char **argv)
 {
     uint8_t b[80], r[16];
+    fan_fixes = game_fixes("PPSA07411");   /* the fixes are tested on; what a game without them gets is at each one */
     fan_pose p;
     if (argc > 2 && !strcmp(argv[1], "rede")) {
         real = 1;
@@ -116,7 +117,37 @@ int main(int argc, char **argv)
         fan_qrot(q, tras, v); CHECK(fabsf(asinf(v[1]) * 57.29578f + 32.0f) < 0.1f);  /* 32 graus abaixo da mira */
         CHECK(fan_scePadVrControllerSetVibration(dir, 200) == 0 && fan_scePadVrControllerSetVibration(dir, 0) == 0);
         CHECK(fan_vibracao(1) == 200 && fan_vibracao(1) == 0 && fan_vibracao(0) == 0);   /* o toque curto nao se perde */
-        const uint32_t s2 = 10, outra = 99; memcpy(m + 4, &s2, 4); memcpy(m + 8, &outra, 4); CHECK(cab_controle(m, 80, now) == 0);
+        {   /* the longer request: nothing left over from the game's memory, and nothing written past the answer */
+            uint8_t g3[0x30] = {0x30}, r3[0x1a8 + 8];
+            const uint64_t tag = 0x1122334455667788ull; const uint32_t speeds = 3;
+            memcpy(g3 + 0x20, &tag, 8);
+            memset(r3, 0xee, sizeof r3); memcpy(g3 + 4, &dir, 4); memcpy(g3 + 16, &depois, 8);
+            CHECK(fan_sceVrTracker2GetResult(g3, r3) == 0 && !memcmp(r3 + 0x60, res + 0x60, 0x40));
+            CHECK(!memcmp(r3 + 0xa0, &depois, 8) && !memcmp(r3 + 0xa8, &depois, 8) && r3[0x1a8] == 0xee);
+            for (int i = 0xb0; i < 0x1a8; i++) CHECK(r3[i] == 0);
+            CHECK(!memcmp(r3 + 0x58, &tag, 8) && !memcmp(r3 + 0x54, &speeds, 4) && !memcmp(res + 0x54, &speeds, 4));
+            fan_fixes = 0;
+            memset(r3, 0xee, sizeof r3);
+            CHECK(fan_sceVrTracker2GetResult(g3, r3) == 0 && !memcmp(r3 + 0x60, res + 0x60, 0x40) && r3[0x54] == 0 && r3[0x9f] == 0);
+            for (int i = 0xa0; i < 0x1a8; i++) CHECK(r3[i] == 0xee);
+            fan_fixes = game_fixes("PPSA07411");
+        }
+        {   /* the hand is pulled back along the game's axes: the sensor says so on top of gravity, and calms down after */
+            float a0[3], a1[3], up = 0, d = 0;
+            CHECK(fan_scePadVrControllerReadCombinedState(esq, dir, dois) == 0); memcpy(a0, dois + 0x18 + 12, 12);
+            for (int i = 0; i < 3; i++) up += a0[i] * a0[i];
+            CHECK(fabsf(up - 1) < 1e-3f);                                            /* one packet only: 1 g */
+            const uint32_t sa = 10; const uint64_t ra = rel + 10000; const float va = 0;
+            memcpy(m + 4, &sa, 4); memcpy(m + 16, &ra, 8); memcpy(m + 52, &va, 4);   /* 1 m/s to a stop in 10 ms: 100 m/s2, held to 60, halved */
+            CHECK(cab_controle(m, 80, now) == 1 && fan_scePadVrControllerReadCombinedState(esq, dir, dois) == 0);
+            memcpy(a1, dois + 0x18 + 12, 12);
+            for (int i = 0; i < 3; i++) d += (a1[i] - a0[i]) * (a1[i] - a0[i]);
+            CHECK(fabsf(sqrtf(d) - 30.0f / 9.81f) < 0.01f);
+            now += 150000; CHECK(fan_scePadVrControllerReadCombinedState(esq, dir, dois) == 0); memcpy(a1, dois + 0x18 + 12, 12);
+            for (int i = 0; i < 3; i++) CHECK(fabsf(a1[i] - a0[i]) < 1e-3f);
+            now -= 150000;
+        }
+        const uint32_t s2 = 11, outra = 99; memcpy(m + 4, &s2, 4); memcpy(m + 8, &outra, 4); CHECK(cab_controle(m, 80, now) == 0);
         memcpy(m + 8, &ses, 4); memset(m + 24, 0xff, 4); CHECK(cab_controle(m, 80, now) == 0);     /* NaN */
         now += 600000; CHECK(fan_scePadVrControllerReadState(dir, st) == 0 && !st[0x40] && !st[1] && !st[9]);
         now -= 600000;
@@ -164,6 +195,37 @@ int main(int argc, char **argv)
             cab_volta(vp, vq);
             CHECK(fabs(vp[0] - (1.5 - sin(g * grau))) < 1e-3 && fabs(vp[2] - (-2.0 - cos(g * grau))) < 1e-3);
             CHECK(fabsf(fabsf(vq[1] * qg[1] + vq[3] * qg[3]) - 1) < 1e-4f);
+        }
+        {   /* the game asks to centre: twice within a second counts twice; on every frame, only for the first second */
+            uint32_t ms = 0, n = cab_centre_count();
+            CHECK(cab_game_centre(now, &ms) == 1 && cab_centre_count() == n + 1);
+            CHECK(cab_game_centre(now + 400000, &ms) == 1 && ms == 400 && cab_centre_count() == n + 2);
+            CHECK(cab_game_centre(now + 1300000, &ms) == 1 && ms == 900 && cab_centre_count() == n + 3);
+            int done = 0;
+            const uint64_t t0 = now + 5000000;
+            for (int i = 0; i < 300; i++) done += cab_game_centre(t0 + (uint64_t)i * 16667, &ms);
+            CHECK(done == 60 && ms == 16);
+            CHECK(cab_game_centre(t0 + 299 * 16667 + 200000, &ms) == 1 && cab_centre_count() == n + 64);
+            fan_fixes = 0;               /* a second request within a second is dropped */
+            CHECK(cab_game_centre(t0 + 20000000, &ms) == 1 && cab_game_centre(t0 + 20400000, &ms) == 0 && ms == 400);
+            CHECK(cab_game_centre(t0 + 21500000, &ms) == 1 && cab_centre_count() == n + 66);
+            fan_fixes = game_fixes("PPSA07411");
+            CHECK(cab_avisar_centro() == 1 && cab_avisar_centro() == 0);   /* the person's own, from above; the game's add none */
+            fan_pose_at(now, &p);
+        }
+        {   /* the person centres: the head is asked for the same instant again and must already count from the new centre */
+            const uint16_t ask = 4321;
+            const float away[3] = {2.5f, 1.3f, 1.0f};
+            fan_pose q1;
+            fan_pose_at(now, &q1);
+            montar(b, 800, 8, 800000, 0); memcpy(b + 14, &ask, 2); memcpy(b + 24, away, 12); memset(b + 52, 0, 24);
+            CHECK(cab_pacote(b, 80, now, r) == 1);
+            fan_pose_at(now, &q1);
+            CHECK(q1.centro == cab_centre_count() && fabsf(q1.pos[0]) < 1e-3f && fabsf(q1.pos[2]) < 1e-3f);
+            CHECK(cab_avisar_centro() == 1);
+            montar(b, 801, 8, 801000, 0); memcpy(b + 14, &(uint16_t){1180}, 2); memcpy(b + 24, lado, 12); memset(b + 52, 0, 24); now += 1000;
+            CHECK(cab_pacote(b, 80, now, r) == 1 && cab_avisar_centro() == 1);
+            fan_pose_at(now, &p);
         }
         uint8_t rr[0x100], gg[0x20] = {0x20};
         const int32_t h = FAN_HMD_HANDLE;

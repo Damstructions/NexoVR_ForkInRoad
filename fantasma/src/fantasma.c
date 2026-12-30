@@ -17,11 +17,13 @@
     } while (0)
 
 #define PI_F 3.14159265f
+#define IMAGENS 64                   /* imagens registradas que acompanhamos */
 #define FRAME_SLOTS 16               /* tempos guardados; mais que a fila */
 
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
 volatile unsigned fan_frame_us = FAN_FRAME_US_PADRAO;
 volatile unsigned fan_ao_vivo;
+volatile unsigned fan_fixes;
 volatile int fan_coordenadas = 2;
 volatile float fan_altura_olhos = 1.6f;
 static int s_disse_ritmo;
@@ -29,7 +31,8 @@ static struct {
     struct { uint64_t frame, time; } slot[FRAME_SLOTS];
     uint64_t last_time;              /* quando o ultimo quadro comecado aparece */
     fan_stats st;
-    int registered;                  /* imagens registradas na porta 32 */
+    int registered;                  /* without FIX_FLAT_SCENES: images below this one are known, whatever their set */
+    uint8_t conjunto[IMAGENS];       /* de que conjunto e cada imagem registrada na porta 32, mais 1; 0 = nenhuma */
     fan_quadro param[FRAME_SLOTS], ultimo;
 } s = {.st = {.last_buffer = -1}, .ultimo = {.imagem = -1}};
 
@@ -150,8 +153,8 @@ static int refuse(const char *what)
     pthread_mutex_lock(&s_lock);
     const uint64_t n = ++s.st.errors;
     pthread_mutex_unlock(&s_lock);
-    if (n <= 20)
-        fan_host_log("[falso] RECUSADO: %s", what);
+    if (n <= 20 || n % 600 == 0)         /* de vez em quando tambem depois: uma cena pode comecar a recusar mais tarde */
+        fan_host_log("[falso] RECUSADO (%llu): %s", (unsigned long long)n, what);
     return FAN_ERROR;
 }
 
@@ -272,9 +275,22 @@ int fan_sceHmd2ReprojectionInitialize(const void *param, const void *reserved)
 
 int fan_sceHmd2ReprojectionTerminate(void) { FIRST("ReprojectionTerminate"); return 0; }
 
+/* Cada vez que o jogo liga ou desliga o VR, e quantos quadros ja tinha mandado: ha jogo que sai do VR numa cena. */
+static void trocou_de_modo(int liga)
+{
+    static int ditos;
+    pthread_mutex_lock(&s_lock);
+    const int antes = s.st.vr_mode;
+    const uint64_t n = s.st.submitted;
+    pthread_mutex_unlock(&s_lock);
+    if (antes != liga && ditos++ < 60)
+        fan_host_log("cena: o jogo %s o modo VR, depois de %llu quadros", liga ? "liga" : "DESLIGA", (unsigned long long)n);
+}
+
 int fan_sceHmd2ReprojectionEnableVrMode(uint64_t mode)
 {
     FIRST("EnableVrMode 0x%llx (o modo VR real nao foi ligado)", (unsigned long long)mode);
+    trocou_de_modo(1);
     pthread_mutex_lock(&s_lock);
     s.st.vr_mode = 1;
     pthread_mutex_unlock(&s_lock);
@@ -284,10 +300,13 @@ int fan_sceHmd2ReprojectionEnableVrMode(uint64_t mode)
 int fan_sceHmd2ReprojectionDisableVrMode(void)
 {
     FIRST("DisableVrMode");
+    trocou_de_modo(0);
     pthread_mutex_lock(&s_lock);
     s.st.vr_mode = 0;
     s.st.last_buffer = -1;
     memset(s.slot, 0, sizeof s.slot);
+    if (fan_fixes & FIX_FLAT_SCENES)
+        memset(s.param, 0, sizeof s.param);  /* se o jogo recomeca a contar os quadros, os de antes pareceriam mais novos */
     s.last_time = 0;
     pthread_mutex_unlock(&s_lock);
     return 0;
@@ -448,6 +467,56 @@ static int vaga_do_quadro(uint64_t arg, const uint8_t *camada)
     return novo;
 }
 
+/* O jogo marcou "sem pose" (+0x9c: camada presa ao rosto) ou nao preencheu o giro. */
+static int sem_pose(const uint8_t *camada)
+{
+    float q[4];
+    if (camada[0] != 0x10)
+        return 0;
+    memcpy(q, camada + 0x74, 16);
+    const float m = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
+    return camada[0x9c] || !(m > 0.5f && m < 1.5f);
+}
+
+/* Poe um painel plano (0x11) no quadro: no lugar da camada de cima, ou por cima dela (aviso). 1 = posto. */
+static int por_painel(fan_quadro *q, const uint8_t *painel, int aviso)
+{
+    float (*ta)[4] = aviso ? q->tan3 : q->tan2, (*re)[4] = aviso ? q->recorte3 : q->recorte2;
+    uint32_t u[12];                      /* 1 numero, 2..3 textura, 8..11 recorte */
+    float f[9];                          /* largura, altura, x, y, z, giro x y z w */
+    memcpy(u, painel, sizeof u);
+    memcpy(f, painel + 0x34, sizeof f);
+    const float d = -f[4];
+    static int ditos;
+    if (ditos < 6) {
+        ditos++;
+        fan_host_log("[falso] painel (camada 0x11): numero %u, textura %ux%u, recorte %ux%u em %u,%u, modo %u, %.2f x %.2f m em "
+                     "%.2f %.2f %.2f, giro %.3f %.3f %.3f %.3f", u[1], u[2], u[3], u[8], u[9], u[10], u[11], painel[0x30],
+                     (double)f[0], (double)f[1], (double)f[2], (double)f[3], (double)f[4], (double)f[5], (double)f[6],
+                     (double)f[7], (double)f[8]);
+    }
+    if (!(d > 0.05f && d < 100.0f && f[0] > 0.01f && f[1] > 0.01f && u[2] && u[3] && u[8] && u[9]))
+        return 0;
+    for (int e = 0; e < 2; e++) {
+        const float ex = e ? 0.0315f : -0.0315f;     /* o olho, a meio caminho entre os dois para cada lado */
+        ta[e][0] = (ex - (f[2] - f[0] * 0.5f)) / d;
+        ta[e][1] = ((f[2] + f[0] * 0.5f) - ex) / d;
+        ta[e][2] = (f[3] + f[1] * 0.5f) / d;
+        ta[e][3] = -(f[3] - f[1] * 0.5f) / d;
+        re[e][0] = (float)u[10] / (float)u[2];
+        re[e][1] = (float)u[11] / (float)u[3];
+        re[e][2] = (float)u[8] / (float)u[2];
+        re[e][3] = (float)u[9] / (float)u[3];
+    }
+    /* +0x30, do proprio jogo: 1 = cor ja multiplicada pelo alfa, 0 = cor inteira, 2 = sem transparencia */
+    const uint8_t alfa = painel[0x30] == 1 ? 1 : painel[0x30] == 0 ? 2 : 3;
+    if (aviso)
+        q->num_aviso = (uint8_t)u[1], q->aviso = alfa;
+    else
+        q->num_cima = (uint8_t)u[1], q->painel = alfa;
+    return 1;
+}
+
 uint32_t fan_params, fan_param_multi;   /* SetParam feitos; o numero do ultimo com mais de uma camada (0 = nenhum) */
 int fan_sceHmd2ReprojectionSetParam(uint32_t buffer, uint64_t frame, const void *param, const void *trace)
 {
@@ -479,9 +548,18 @@ int fan_sceHmd2ReprojectionSetParam(uint32_t buffer, uint64_t frame, const void 
      * Call of the Mountain desenha o menu nela, com o mundo preto atras) */
     const uint8_t *cima = NULL, *plana = NULL;
     if (camada && camadas > 0) {     /* o tipo da camada mudou (tela plana <-> VR): a camada inteira, para conferir o formato */
-        static int antes = -1, ditos;
-        const int agora = camada[0] | camadas << 8;
-        if (agora != antes && ditos++ < 12) {
+        /* cada arranjo de camadas inteiro so na primeira vez: antes as 12 primeiras trocas gastavam o registro nos menus, e
+         * a cena que vinha depois nao aparecia nele */
+        static int antes = -1, vistos[24], nvistos, trocas;
+        int agora = camadas & 0xf, novo = nvistos < 24;
+        for (int i = 0; i < camadas && i < 4; i++)
+            agora |= (camada[i * 0x148] & 0x3f) << (4 + 6 * i);
+        for (int i = 0; i < nvistos; i++)
+            novo &= vistos[i] != agora;
+        if (agora != antes && !novo && trocas++ < 60)
+            fan_host_log("cena: quadro %llu, de volta a %d camadas, a primeira do tipo 0x%x", (unsigned long long)frame, camadas, camada[0]);
+        if (novo) {
+            vistos[nvistos++] = agora;
             uint32_t w[96] = {0};        /* 0x148 bytes = 82 palavras; as linhas do registro vao de 16 em 16 */
             memcpy(w, camada, 0x148);
             fan_host_log("[falso] quadro %llu imagem %u: %d camadas, a primeira do tipo 0x%x, a segunda 0x%x", (unsigned long long)frame, buffer, camadas, camada[0],
@@ -497,6 +575,25 @@ int fan_sceHmd2ReprojectionSetParam(uint32_t buffer, uint64_t frame, const void 
      * PS VR2; a textura vem na propria camada (+0x08), a mesma para os dois olhos. Medido. */
     if (ok && camada && camadas > 0 && camada[0] == 0x12)
         plana = camada;
+    /* Quadro sem camada de mundo: so tela plana (0x12) ou so paineis (0x11), como uma cena de cinema com preto em volta.
+     * Antes a primeira camada era lida como se fosse o mundo: o campo de visao e a pose saiam do lugar errado. */
+    const int scenes = (fan_fixes & FIX_FLAT_SCENES) != 0;
+    int sem_mundo = 0;
+    if (scenes && ok && camada && !plana) {
+        int mundo = 0, paineis = 0;
+        const uint8_t *tela = NULL;
+        for (int i = 0; i < camadas && i < 8; i++) {
+            const uint8_t *c = camada + i * 0x148;
+            mundo |= c[0] == 0x10;
+            paineis |= c[0] == 0x11;
+            if (c[0] == 0x12 && !tela)
+                tela = c;
+        }
+        if (!mundo && tela)
+            plana = tela;
+        else
+            sem_mundo = !mundo && paineis;
+    }
     for (int i = 0; ok && !plana && camada && i < camadas && i < 8; i++)
         if (camada[i * 0x148] == 0x10) {
             for (int j = i + 1; j < camadas && j < 8; j++)
@@ -516,8 +613,25 @@ int fan_sceHmd2ReprojectionSetParam(uint32_t buffer, uint64_t frame, const void 
         memcpy(q->tan, camada + 0x48, 32);
         memcpy(q->pos, camada + 0x68, 12);
         memcpy(q->quat, camada + 0x74, 16);
+        q->sem_mundo = (uint8_t)sem_mundo;
+        if (sem_mundo || (scenes && !plana && sem_pose(camada))) {   /* presa ao rosto: vale a cabeca que demos a este quadro */
+            fan_pose p;
+            fan_pose_at(q->previsto, &p);
+            memcpy(q->pos, p.pos, 12);
+            memcpy(q->quat, p.quat, 16);
+            static int dito;
+            if (!dito++)
+                fan_host_log("cena: quadro %llu %s", (unsigned long long)frame, sem_mundo ? "so com paineis, sem mundo" : "com o mundo preso ao rosto");
+        }
+        if (sem_mundo) {                     /* o preto em volta enche o campo de visao; os paineis vao por cima dele */
+            float k[4];
+            fan_campo(k);
+            const float esq[4] = {k[0], k[1], k[2], k[3]}, dir[4] = {k[1], k[0], k[2], k[3]};
+            memcpy(q->tan[0], esq, 16);
+            memcpy(q->tan[1], dir, 16);
+        }
         memset(q->tan2, 0, sizeof q->tan2);
-        q->num_mundo = camada[0x04];
+        q->num_mundo = sem_mundo ? 0xff : camada[0x04];
         q->num_cima = cima ? cima[0x04] : 0xff;
         q->plana = plana != NULL;
         if (plana) {                 /* a tela plana fica parada no ar, como no PS VR2: 16:9, +-35 graus de largura (com 42 as pontas
@@ -533,11 +647,27 @@ int fan_sceHmd2ReprojectionSetParam(uint32_t buffer, uint64_t frame, const void 
             memcpy(q->quat, frente, 16);
             memcpy(q->t_plana, plana + 0x08, 32);
             q->num_mundo = 0;
+            if (scenes && q->t_plana[3] >> 28 < 8) {
+                /* Pelo SetParam comum (Resident Evil 4, as cenas de cinema; medido) a camada nao traz textura: +0x08 diz o
+                 * tamanho e +0x20 o recorte, como no painel, e a textura e a da imagem registrada. As cenas comecam com uma
+                 * de 1x1: um fundo de uma cor so. */
+                static uint32_t antes[3];
+                static int ditos;
+                uint32_t n[12];
+                memcpy(n, plana, sizeof n);
+                q->plana = 2;
+                q->num_mundo = plana[0x04];
+                const uint32_t agora_t[3] = {n[2], n[3], buffer / 3};
+                if (memcmp(antes, agora_t, sizeof antes) && ditos++ < 60)
+                    fan_host_log("cena: quadro %llu, tela plana na imagem %u, textura %ux%u, recorte %ux%u em %u,%u", (unsigned long long)frame,
+                                 buffer, n[2], n[3], n[8], n[9], n[10], n[11]);
+                memcpy(antes, agora_t, sizeof antes);
+            }
             static int dito;
             if (!dito++) {
                 uint32_t n[20];
                 memcpy(n, plana, sizeof n);
-                fan_host_log("[falso] tela plana (camada 0x12): textura %08x %08x %08x %08x, %ux%u", n[2], n[3], n[4], n[5], n[14], n[15]);
+                fan_host_log("[falso] tela plana (camada 0x12)%s: textura %08x %08x %08x %08x, %ux%u", q->plana == 2 ? " registrada" : "", n[2], n[3], n[4], n[5], n[14], n[15]);
             }
         }
         {   /* quantas camadas o jogo manda: muda entre telas (aviso, menu, jogo) */
@@ -570,7 +700,7 @@ int fan_sceHmd2ReprojectionSetParam(uint32_t buffer, uint64_t frame, const void 
             const uint8_t *cc = c ? cima : camada;
             float (*rec)[4] = c ? q->recorte2 : q->recorte;
             uint32_t n[18];          /* 2..5 tamanhos das texturas; 10..17 os recortes: l, a, x, y */
-            if (cc && !plana)
+            if (cc && !plana && !(sem_mundo && !c))
                 memcpy(n, cc, sizeof n);
             else
                 memset(n, 0, sizeof n);
@@ -596,6 +726,18 @@ int fan_sceHmd2ReprojectionSetParam(uint32_t buffer, uint64_t frame, const void 
             }
         }
     }
+    if (ok && plana && s.param[frame % FRAME_SLOTS].plana == 2) {   /* o recorte da tela plana registrada */
+        uint32_t n[12];
+        memcpy(n, plana, sizeof n);
+        if (n[2] && n[3] && n[8] && n[9] && n[10] + (uint64_t)n[8] <= n[2] && n[11] + (uint64_t)n[9] <= n[3])
+            for (int e = 0; e < 2; e++) {
+                float *r = s.param[frame % FRAME_SLOTS].recorte[e];
+                r[0] = (float)n[10] / (float)n[2];
+                r[1] = (float)n[11] / (float)n[3];
+                r[2] = (float)n[8] / (float)n[2];
+                r[3] = (float)n[9] / (float)n[3];
+            }
+    }
     /* O painel plano (camada 0x11): um retangulo com textura propria parado na frente do rosto (telas de carregamento,
      * avisos, escurecimentos). O formato vem de como o Synapse a preenche (o proprio jogo, a partir do painel do OpenXR
      * dele; so aceita os presos a vista): +0x04 qual registrada, +0x08 textura l, a, +0x20 recorte l, a, x, y,
@@ -604,48 +746,21 @@ int fan_sceHmd2ReprojectionSetParam(uint32_t buffer, uint64_t frame, const void 
      * So um por quadro (o ultimo e o que fica por cima); com o painel de lado o desenho sai reto (aproximado). */
     if (ok && camada && camadas > 0 && !plana) {
         fan_quadro *q = &s.param[frame % FRAME_SLOTS];
-        const uint8_t *todas, *painel = NULL;
+        const uint8_t *todas, *painel = NULL, *primeiro = NULL;
         memcpy(&todas, param, sizeof todas);
         for (int i = 0; i < camadas && i < 8; i++)
-            if (todas[i * 0x148] == 0x11)
+            if (todas[i * 0x148] == 0x11) {
                 painel = todas + i * 0x148;
+                if (!primeiro)
+                    primeiro = painel;
+            }
         q->painel = q->aviso = 0;
-        /* com camada de cima (o HITMAN manda as tres), o painel vai por cima dela: aviso, tan3 e recorte3 */
-        float (*ta)[4] = cima ? q->tan3 : q->tan2, (*re)[4] = cima ? q->recorte3 : q->recorte2;
-        if (painel) {
-            uint32_t u[12];              /* 1 numero, 2..3 textura, 8..11 recorte */
-            float f[9];                  /* largura, altura, x, y, z, giro x y z w */
-            memcpy(u, painel, sizeof u);
-            memcpy(f, painel + 0x34, sizeof f);
-            const float d = -f[4];
-            static int ditos;
-            if (ditos < 6) {
-                ditos++;
-                fan_host_log("[falso] painel (camada 0x11): numero %u, textura %ux%u, recorte %ux%u em %u,%u, modo %u, %.2f x %.2f m em "
-                             "%.2f %.2f %.2f, giro %.3f %.3f %.3f %.3f", u[1], u[2], u[3], u[8], u[9], u[10], u[11], painel[0x30],
-                             (double)f[0], (double)f[1], (double)f[2], (double)f[3], (double)f[4], (double)f[5], (double)f[6],
-                             (double)f[7], (double)f[8]);
-            }
-            if (d > 0.05f && d < 100.0f && f[0] > 0.01f && f[1] > 0.01f && u[2] && u[3] && u[8] && u[9]) {
-                for (int e = 0; e < 2; e++) {
-                    const float ex = e ? 0.0315f : -0.0315f;     /* o olho, a meio caminho entre os dois para cada lado */
-                    ta[e][0] = (ex - (f[2] - f[0] * 0.5f)) / d;
-                    ta[e][1] = ((f[2] + f[0] * 0.5f) - ex) / d;
-                    ta[e][2] = (f[3] + f[1] * 0.5f) / d;
-                    ta[e][3] = -(f[3] - f[1] * 0.5f) / d;
-                    re[e][0] = (float)u[10] / (float)u[2];
-                    re[e][1] = (float)u[11] / (float)u[3];
-                    re[e][2] = (float)u[8] / (float)u[2];
-                    re[e][3] = (float)u[9] / (float)u[3];
-                }
-                /* +0x30, do proprio jogo: 1 = cor ja multiplicada pelo alfa, 0 = cor inteira, 2 = sem transparencia */
-                const uint8_t alfa = painel[0x30] == 1 ? 1 : painel[0x30] == 0 ? 2 : 3;
-                if (cima)
-                    q->num_aviso = (uint8_t)u[1], q->aviso = alfa;
-                else
-                    q->num_cima = (uint8_t)u[1], q->painel = alfa;
-            }
-        }
+        /* com camada de cima (o HITMAN manda as tres), o painel vai por cima dela: aviso, tan3 e recorte3. Dois paineis
+         * sem camada de cima (um filme e a legenda dele): o primeiro toma o lugar dela e o ultimo vai por cima */
+        if (scenes && painel && !cima && primeiro != painel && por_painel(q, primeiro, 0))
+            por_painel(q, painel, 1);
+        else if (painel)
+            por_painel(q, painel, cima != NULL);
     } else if (ok && camada && camadas > 0)
         s.param[frame % FRAME_SLOTS].painel = s.param[frame % FRAME_SLOTS].aviso = 0;
     pthread_mutex_unlock(&s_lock);
@@ -881,12 +996,35 @@ int fan_sceVrTracker2GetResult(const void *param, void *result)
         fan_controle c;
         fan_controle_at(handle - FAN_PAD_HANDLE, time, &c);
         uint8_t *r = result;
-        memset(r, 0, 0xa0);          /* o menor espaco que um app reserva para um controle */
+        /* 0xa0: o menor espaco que um app reserva para um controle. The longer request (0x30) has the longer answer, as for the
+         * head below: past 0xa0 the game used to read whatever was in its memory. The two instants at 0xa0 and 0xa8 are from
+         * Othervisor, by bps2414 (GPL-3.0-or-later, ps5/libraries/vrtracker2.c). */
+        const int whole = (fan_fixes & FIX_HAND_MOTION) != 0;
+        memset(r, 0, whole && size == 0x30 ? 0x1a8 : 0xa0);
         rastreio(r, handle, c.conectado && c.rastreado, time);
         memcpy(r + 0x60, c.pos, 12);
         memcpy(r + 0x70, c.quat, 16);
         memcpy(r + 0x80, c.lin_vel, 12);
         memcpy(r + 0x90, c.ang_vel, 12);
+        /* 0x54 = 3 on a tracked controller: Othervisor's tracker answers so. Two bits beside two speeds, so most likely "the speed
+         * is good" and "the turning speed is good"; at 0, a game that asks first would see a hand that never moves fast. */
+        const uint32_t speeds = c.conectado && c.rastreado ? 3 : 0;
+        if (whole)
+            memcpy(r + 0x54, &speeds, 4);
+        if (whole && size == 0x30) {
+            memcpy(r + 0xa0, r + 0x10, 8);
+            memcpy(r + 0xa8, r + 0x10, 8);
+            /* 0x58 gives back the caller's own number, from 0x20 of the request, not an instant (Othervisor, and AnyPS5's
+             * VrTracker2ResultParameter.userTag, github.com/boykopovar/AnyPS5) */
+            memcpy(r + 0x58, (const uint8_t *)param + 0x20, 8);
+            static uint32_t said;
+            if (__atomic_load_n(&said, __ATOMIC_RELAXED) < 4 && __atomic_fetch_add(&said, 1, __ATOMIC_RELAXED) < 4) {
+                uint64_t tag;
+                memcpy(&tag, r + 0x58, 8);
+                fan_host_log("controller pose: device 0x%x, the game's own number 0x%llx, instant 0x%llx", (unsigned)handle,
+                             (unsigned long long)tag, (unsigned long long)time);
+            }
+        }
         return 0;
     }
     if (handle != FAN_HMD_HANDLE)
@@ -952,10 +1090,11 @@ static int lado_de(int handle) { return handle == FAN_PAD_HANDLE ? 0 : handle ==
 
 /* O giro e os sensores de um controle, como o Sense os da (Othervisor, de bps2414, GPL-3.0-or-later,
  * github.com/bps2414/othervisor, ps5/libraries/hooks.c e stream_pad.c): aceleracao (1 g para cima, visto do controle),
- * velocidade de giro (idem) e a orientacao. Sem eles o jogo via um controle caido e sem giro. */
+ * velocidade de giro (idem) e a orientacao. Sem eles o jogo via um controle caido e sem giro.
+ * The hand's own acceleration goes on top of the 1 g, as in a real sensor: with gravity alone, a hand that yanks looked still. */
 static void sensores(const fan_controle *c, uint8_t *acel, uint8_t *vel, uint8_t *giro)
 {
-    const float volta[4] = {-c->quat[0], -c->quat[1], -c->quat[2], c->quat[3]}, cima[3] = {0, 1, 0};
+    const float volta[4] = {-c->quat[0], -c->quat[1], -c->quat[2], c->quat[3]}, cima[3] = {c->lin_acc[0] / 9.81f, 1 + c->lin_acc[1] / 9.81f, c->lin_acc[2] / 9.81f};
     float a[3], g[3];
     fan_qrot(volta, cima, a);
     fan_qrot(volta, c->ang_vel, g);
@@ -994,12 +1133,66 @@ int fan_scePadVrControllerReadState(int handle, void *state)
     return 0;
 }
 
+/* One log line for each time both grips were held together (a gun in two hands, a shotgun being pumped): how far apart the hands
+ * went, and how hard they moved, as the game was told. */
+static void two_hands(const fan_controle c[2], uint64_t now)
+{
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static uint64_t since;
+    static float near, far, speed, acc;
+    static int said;
+    pthread_mutex_lock(&lock);
+    if ((c[0].botoes & FAN_BT_L1) && (c[1].botoes & FAN_BT_R1) && c[0].rastreado && c[1].rastreado) {
+        float d = 0, v = 0, a = 0;
+        for (int i = 0; i < 3; i++) {
+            d += (c[0].pos[i] - c[1].pos[i]) * (c[0].pos[i] - c[1].pos[i]);
+            v += c[0].lin_vel[i] * c[0].lin_vel[i];
+            a += c[0].lin_acc[i] * c[0].lin_acc[i];
+        }
+        d = __builtin_sqrtf(d), v = __builtin_sqrtf(v), a = __builtin_sqrtf(a);
+        if (!since) since = now, near = far = d, speed = acc = 0;
+        if (d < near) near = d;
+        if (d > far) far = d;
+        if (v > speed) speed = v;
+        if (a > acc) acc = a;
+    } else if (since) {
+        if (said++ < 200)
+            fan_host_log("two hands: held %.1f s, %.0f to %.0f cm apart; left hand up to %.1f m/s and %.1f g", (double)(now - since) / 1e6,
+                         (double)near * 100, (double)far * 100, (double)speed, (double)acc / 9.81);
+        since = 0;
+    }
+    pthread_mutex_unlock(&lock);
+}
+
+#ifdef FAN_READER
+/* Test builds only (READER=1 construir_residente.sh): where the game reads the controllers. residente/main.c turns each address
+ * into the few hundred bytes of code there, to see which fields of our answer the game looks at. */
+void fan_reader(const char *what, const void *back)
+{
+    static const void *seen[6];
+    static uint32_t busy;
+    if (__atomic_exchange_n(&busy, 1, __ATOMIC_ACQUIRE))
+        return;
+    int i = 0;
+    while (i < 6 && seen[i] && seen[i] != back)
+        i++;
+    if (i < 6 && !seen[i]) {
+        seen[i] = back;
+        fan_host_log("reader of %s: 0x%llx.", what, (unsigned long long)(uintptr_t)back);
+    }
+    __atomic_store_n(&busy, 0, __ATOMIC_RELEASE);
+}
+#endif
+
 /* Os dois controles de uma vez, 0x80 bytes: 0 botoes dos dois juntos, 4 e 5 analogico esquerdo, 8 e 9 o direito,
  * 0xc e 0xd gatilhos, 0x10 toques, 0x70 e 0x71 ligados. Tirado de como o HITMAN World of Assassination le a resposta
  * (eboot 01.038: a chamada em 0xf17996, com o buffer em +0x360 e o proximo em +0x3e0; "ligados" em 0xf178ae). */
 int fan_scePadVrControllerReadCombinedState(int esq, int dir, void *state)
 {
     FIRST("PadVrControllerReadCombinedState");
+#ifdef FAN_READER
+    fan_reader("buttons", __builtin_return_address(0));
+#endif
     if (lado_de(esq) != 0 || lado_de(dir) != 1 || !state)
         return refuse("ReadCombinedState: handles ou ponteiro");
     fan_controle c[2];
@@ -1016,6 +1209,7 @@ int fan_scePadVrControllerReadCombinedState(int esq, int dir, void *state)
         r[0x70 + i] = r[0x72 + i] = c[i].conectado != 0;
     }
     const uint64_t agora_us = fan_host_now_us();
+    two_hands(c, agora_us);
     memcpy(r + 0x68, &agora_us, 8);
     const uint32_t botoes = c[0].botoes | c[1].botoes, toques = c[0].toques | c[1].toques | botoes;   /* quem aperta encosta */
     memcpy(r, &botoes, 4);
@@ -1099,26 +1293,36 @@ void fan_sceVideoOutSetBufferAttribute2(void *attr, uint64_t format, uint32_t ti
 int fan_sceVideoOutRegisterBuffers2(int handle, int set_index, int start_index, void *buffers,
                                     int count, void *attr, int category, void *option)
 {
-    (void)set_index; (void)attr; (void)category; (void)option;
+    (void)attr; (void)category; (void)option;
     FIRST("VideoOutRegisterBuffers2: %d imagens a partir da %d", count, start_index);
     if (handle != FAN_VO_HANDLE || !buffers || count < 1 || start_index < 0)
         return refuse("RegisterBuffers2");
     pthread_mutex_lock(&s_lock);
     if (s.registered < start_index + count)
         s.registered = start_index + count;
+    for (int i = start_index; i < start_index + count && i < IMAGENS; i++)
+        s.conjunto[i] = (uint8_t)((set_index & 0x7f) + 1);
     pthread_mutex_unlock(&s_lock);
     return 0;
 }
 
 int fan_sceVideoOutUnregisterBuffers(int handle, int set_index)
 {
-    (void)set_index;
-    FIRST("VideoOutUnregisterBuffers");
+    FIRST("VideoOutUnregisterBuffers conjunto %d", set_index);
     if (handle != FAN_VO_HANDLE)
         return refuse("UnregisterBuffers: handle");
     pthread_mutex_lock(&s_lock);
-    s.registered = 0;
-    s.st.last_buffer = -1;
+    const int all = !(fan_fixes & FIX_FLAT_SCENES);
+    if (all)
+        s.registered = 0, s.st.last_buffer = -1;
+    /* So as deste conjunto: um jogo com um conjunto para o mundo e outro para a tela de cinema solta um e segue no outro.
+     * Without FIX_FLAT_SCENES todas saem, e as trocas seguintes sao recusadas. */
+    for (int i = 0; i < IMAGENS; i++)
+        if (all || s.conjunto[i] == (set_index & 0x7f) + 1) {
+            s.conjunto[i] = 0;
+            if (s.st.last_buffer == i)
+                s.st.last_buffer = -1;
+        }
     pthread_mutex_unlock(&s_lock);
     return 0;
 }
@@ -1128,7 +1332,8 @@ int fan_sceVideoOutSubmitFlip(int handle, int index, int flip_mode, int64_t flip
     (void)flip_mode;
     FIRST("VideoOutSubmitFlip imagem %d quadro %lld", index, (long long)flip_arg);
     pthread_mutex_lock(&s_lock);
-    const int ok = handle == FAN_VO_HANDLE && index >= 0 && index < s.registered;
+    const int ok = handle == FAN_VO_HANDLE && index >= 0 &&
+                   (fan_fixes & FIX_FLAT_SCENES ? index < IMAGENS && s.conjunto[index] : index < s.registered);
     if (ok) {
         s.st.last_buffer = index;
         s.st.submitted++;

@@ -421,6 +421,7 @@ int main(int argc, char **argv)
     s_base = base, s_base_tam = tam;
     const mod_cabecalho *cc = (const mod_cabecalho *)(s_m.copia + s_m.cabecalho);
     ((mod_cabecalho *)cc)->pc_ip = htonl(INADDR_LOOPBACK);
+    ((mod_cabecalho *)cc)->fixes = 1;   /* FIX_FLAT_SCENES (src/game_fixes.h), for the Resident Evil 4 scene below */
     memcpy(base, s_m.copia, tam);
     const mod_importa *imp = car_na_copia(&s_m, cc->importa);
     for (uint32_t i = 0; i < cc->nimporta; i++) {
@@ -668,6 +669,32 @@ int main(int argc, char **argv)
     printf("quadros 40: aviso ao PC %d, codigo lido na TV %d, tempo %.1f ms por quadro (GPU de mentira)\n", quadros, codigos, (double)(m_tempo() - t0) / 40000);
     CHECA(quadros >= 38 && codigos >= 38);
     CHECA(s_copias == 4, "copias %d", s_copias);
+
+    {   /* Resident Evil 4: as cenas vao numa tela plana (0x12) registrada em outras imagens; antes nenhuma chegava ao headset */
+        static uint32_t tela[0x130 / 4] __attribute__((aligned(16)));
+        static uint8_t lt[0x148] __attribute__((aligned(16)));
+        struct { void *c; uint32_t n, r; } ct = {tela, 1, 0};
+        struct { void *c; int n, r; void *e; } pt = {lt, 1, 0, NULL};
+        void *bt12[4] = {&ct, 0, 0, 0};
+        tela[0] = 0x12;
+        const uint64_t end = 0x3000000000ull;
+        const uint32_t f[8] = {(uint32_t)(end >> 8), (uint32_t)(end >> 40) | 56u << 20 | 3u << 30, 4095 >> 2 | 2047u << 14, 4u | 5u << 3 | 6u << 6 | 7u << 9 | 27u << 20 | 9u << 28, 0, 7u << 20, 0, 0};
+        memcpy(tela + 1, f, 32);
+        CHECA(registra(vh, 1, 3, bt12, 1, attr, 0x10, NULL) == 0);
+        uint32_t *w = (uint32_t *)lt;
+        w[0] = 0x12, w[2] = w[8] = 4096, w[3] = w[9] = 2048, w[4] = 0x92, w[5] = 0xfff000, w[6] = 0x5500000;
+        int chegou = 0;
+        for (uint64_t q = 51; q <= 55; q++) {
+            while (sceHmd2ReprojectionBeginFrame(q) != 0) usleep(1000);
+            const int antes = s_fanq;
+            CHECA(sceHmd2ReprojectionSetParam(3, q, &pt, NULL) == 0 && flip(vh, 3, 2, (int64_t)q) == 0);
+            for (int i = 0; i < 400 && s_fanq == antes; i++) usleep(1000);
+            chegou += s_fanq > antes && s_fanq_n == (int)q && s_arg == (int64_t)q;
+        }
+        CHECA(chegou == 5, "a tela plana chegou %d vezes de 5", chegou);
+        CHECA(s_olhos[0][0] == f[0] && !memcmp(s_olhos[0], s_olhos[1], 32), "a mesma textura nos dois olhos: %08x %08x", s_olhos[0][0], s_olhos[1][0]);
+        printf("cena em tela plana: %d de 5 quadros chegaram\n", chegou);
+    }
 
     /* o controle */
     uint8_t ep[0x68] = {0};

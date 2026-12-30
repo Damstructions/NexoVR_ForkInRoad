@@ -26,6 +26,7 @@
 #define XR_USE_GRAPHICS_API_OPENGL_ES
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
+#define FRAME_CONTROLLER_EXTENSION "XR_VALVE_frame_controller_interaction"   /* Steam Frame; not in Khronos' headers yet */
 
 /* desenho.c */
 extern int g_saida_srgb;
@@ -37,7 +38,7 @@ void desenho_imagem(int olho, const float p[16], const float v[9], const float a
 void desenho_placa_texto(const char *const *linhas, int n);
 void desenho_placa(const float p[16], const float v[16]);
 /* entrada.c */
-int entrada_criar(XrInstance in, XrSession se);
+int entrada_criar(XrInstance in, XrSession se, int frame_controls);
 void entrada_hands_start(XrInstance in, XrSystemId sis, XrSession se, int has_source);
 void entrada_nova_sessao(void);
 void entrada_recentrar(void);
@@ -114,7 +115,23 @@ static void ver_modelo(void)
     if (__system_property_get("ro.product.model", m) > 0) snprintf(g_modelo.nome, sizeof g_modelo.nome, "%s", m);
     __system_property_get("ro.product.device", d);
     g_modelo.tipo = ap_tipo(m, d);
-    g_modelo.forte = g_modelo.tipo == AP_FORTE;         /* Quest 3 e Quest 3S */
+    char rt[1024] = {0};
+    FILE *f = fopen(AP_FRAME_RUNTIME, "r");
+    if (f) {
+        rt[fread(rt, 1, sizeof rt - 1, f)] = 0;
+        fclose(f);
+    }
+    if (ap_runtime_frame(rt)) {
+        LOGI("device: Steam Frame (Lepton says %s / %s)", m, d);
+        snprintf(g_modelo.nome, sizeof g_modelo.nome, "Steam Frame");
+        g_modelo.tipo = AP_FRAME;
+        if (video_sem_chip()) {   /* fewer pixels to open, as on the Quest 1. Only where it starts: what the person changes stays */
+            g_modelo.tipo = AP_FRAME_SW;
+            g_aj.programa = 1;
+            LOGW("device: no hardware video decoder here; the CPU opens the picture, at a lower bitrate");
+        }
+    }
+    g_modelo.forte = ap_grande(g_modelo.tipo);          /* Quest 3, Quest 3S e Steam Frame */
     if (g_modelo.tipo == AP_FRACO) {
         /* Quest 1: o chip dele abre ate 4K a 60; o do PS5 manda 4K a 60 e 3200x1792 a 90, no limite. A compressao por programa
          * manda menos pontos (ate 3200x1824 a 60, 2688x1536 a 90). Sao so os valores de partida: o que a pessoa mudar fica. */
@@ -122,7 +139,7 @@ static void ver_modelo(void)
         g_aj.p.nitidez = 0;
         LOGI("aparelho: modo leve do Quest 1");
     }
-    LOGI("aparelho: %s%s", g_modelo.nome, g_modelo.forte ? " (resolucao de Quest 3 liberada)" : "");
+    LOGI("aparelho: %s%s", g_modelo.nome, g_modelo.forte ? " (2880x3168 liberada)" : "");
 }
 static int melhor_degrau(void) { return ap_melhor(g_modelo.tipo); }
 static int degrau_inicial(void) { return ap_degrau(g_modelo.tipo, g_aj.res, g_aj.nivel); }
@@ -218,11 +235,15 @@ static int trocas_criar(int degrau)
 /* deste degrau para baixo, o primeiro que abrir */
 static int trocas_menor(int degrau)
 {
-    for (; degrau <= ap_pior(g_modelo.tipo); degrau++) {
-        trocas_apagar();
-        if (trocas_criar(degrau) == 0) return 0;
+    for (;;) {
+        for (int d = degrau; d <= ap_pior(g_modelo.tipo); d++) {
+            trocas_apagar();
+            if (trocas_criar(d) == 0) return 0;
+        }
+        if (!X.tem_fov) return -1;
+        X.tem_fov = 0;   /* the runtime lists foveation but may take it only with Vulkan (SteamVR): go on without it */
+        LOGW("OpenXR: no images with foveation; trying without");
     }
-    return -1;
 }
 
 static float hz_agora(void);
@@ -313,7 +334,7 @@ static int xr_iniciar(struct android_app *app)
     XrExtensionProperties *ex = calloc(n ? n : 1, sizeof *ex);
     for (uint32_t i = 0; i < n; i++) ex[i].type = XR_TYPE_EXTENSION_PROPERTIES;
     xrEnumerateInstanceExtensionProperties(NULL, n, &n, ex);
-    const char *pedidas[11];
+    const char *pedidas[12];
     uint32_t np = 0;
     pedidas[np++] = XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME;
     pedidas[np++] = XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME;
@@ -328,7 +349,10 @@ static int xr_iniciar(struct android_app *app)
     }
     X.tem_forca = tem_extensao(ex, n, XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
     if (X.tem_forca) pedidas[np++] = XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME;
-    const int hands = tem_extensao(ex, n, XR_EXT_HAND_TRACKING_EXTENSION_NAME);
+    const int frame_controls = tem_extensao(ex, n, FRAME_CONTROLLER_EXTENSION);
+    if (frame_controls) pedidas[np++] = FRAME_CONTROLLER_EXTENSION;
+    /* SteamVR makes up hands from the controllers and may not say so: taken for bare hands, they would switch the controllers off */
+    const int hands = !frame_controls && !ap_frame(g_modelo.tipo) && tem_extensao(ex, n, XR_EXT_HAND_TRACKING_EXTENSION_NAME);
     const int hands_source = hands && tem_extensao(ex, n, XR_EXT_HAND_TRACKING_DATA_SOURCE_EXTENSION_NAME);
     if (hands) pedidas[np++] = XR_EXT_HAND_TRACKING_EXTENSION_NAME;
     if (hands_source) pedidas[np++] = XR_EXT_HAND_TRACKING_DATA_SOURCE_EXTENSION_NAME;
@@ -442,7 +466,7 @@ static int xr_iniciar(struct android_app *app)
         for (uint32_t i = 0; i < X.n_hz; i++) snprintf(t + strlen(t), sizeof t - strlen(t), "%.0f ", (double)X.hz[i]);
         LOGI("OpenXR: taxas da tela: %s", t);
     }
-    entrada_criar(X.in, X.se);
+    entrada_criar(X.in, X.se, frame_controls);
     if (hands) entrada_hands_start(X.in, X.sis, X.se, hands_source);
     else LOGI("hands: this headset's OpenXR has no hand tracking");
     if (desenho_iniciar() != 0) LOGW("desenho: nao iniciou; so a placa");
@@ -619,6 +643,11 @@ static void relatar(double s, int quadros_xr)
         LOGI("quedas: decodificados %d, no leitor %u, mostrados %d; leitor recusou %d (codigo %d)", sai, p - prontos0, mos, g_falhou, g_falha_cod);
         prontos0 = p;
         g_falhou = 0;
+    }
+    {
+        char t[96];
+        tunel_estado(t, sizeof t);
+        LOGI("tunel: %s; library %s", t, biblio_ligada() ? "connected" : "not connected");
     }
     LOGI("tela: %dx%d por olho, GPU %.1f ms por desenho, %.1f reaproveitados por s (batida %.1f ms)", X.w, X.h, X.gpu_n ? X.gpu_soma / X.gpu_n : 0.0, X.repetidos / fs,
          hz_agora() > 0 ? 1000.0 / (double)hz_agora() : 0.0);
@@ -870,7 +899,7 @@ static void *vigiar_cabo(void *x)
     int antes = -2, tentar = 0, sobras = 0;
     for (;; sleep(2)) {
         if ((*e)->PushLocalFrame(e, 32) != 0) { (*e)->ExceptionClear(e); continue; }
-        const int agora = usb_ligado(e, a->clazz);
+        const int agora = ap_frame(g_modelo.tipo) ? 0 : usb_ligado(e, a->clazz);   /* the Frame's USB does not reach Android */
         atomic_store(&g_bateria, ler_bateria(e, a->clazz));
         (*e)->PopLocalFrame(e, NULL);
         if (agora != antes) {
@@ -902,11 +931,13 @@ void android_main(struct android_app *app)
 {
     app->onAppCmd = ao_comando;
     LOGI("NexoVR " APP_VERSAO ": comecando (portas %d UDP/TCP, %d TCP; som na %d do PS5)", PORTA_CONTROLE, PORTA_VIDEO, PORTA_SOM);
+    diario_arquivo(app->activity->externalDataPath);
     ver_modelo();
     ajustes_ler(app->activity->externalDataPath);
     rede_iniciar(app->activity->externalDataPath);
     biblio_iniciar();
     atu_iniciar(app->activity);
+    tunel_iniciar();
     video_iniciar();
     som_iniciar();
     pthread_t tc;

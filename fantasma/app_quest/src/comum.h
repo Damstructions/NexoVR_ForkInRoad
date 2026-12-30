@@ -12,6 +12,8 @@
 
 /* vai para o log do Android e fica guardado para o "Relatar um problema" (diario.c) */
 void diario(int prio, const char *f, ...) __attribute__((format(printf, 2, 3)));
+void diario_arquivo(const char *pasta);   /* a partir daqui tudo vai tambem para NexoVR-log.txt nesta pasta, linha por linha */
+void diario_ps5(const uint8_t *d, uint32_t n);   /* o registro do PS5 em NexoVR-log-PS5.txt, ao lado */
 int diario_gravar(const char *arquivo, const char *cabecalho);   /* 0 = gravou; sem enderecos de rede */
 int diario_inteiro(void);   /* o ultimo arquivo ja tem o registro do PS5 */
 void diario_anexar(const uint8_t *d, uint32_t n);   /* o registro do PS5, no fim do ultimo arquivo gravado */
@@ -72,6 +74,9 @@ void rede_iniciar(const char *pasta_arquivos);
 void rede_para_ps5(const uint8_t m[80]);          /* o paraPS5 da ponte */
 uint32_t rede_ip_ps5(void);                        /* ordem da rede; 0 = ainda nao achou */
 int rede_meus_ips(char *o, size_t n);              /* 0 = nenhuma rede */
+uint32_t rede_origem(uint32_t ip);                 /* tunel.c: de quem e a ligacao; a que o tunel trouxe vale como do PS5 */
+void tunel_iniciar(void);
+void tunel_estado(char *o, size_t n);
 void rede_anotar_ps5(uint32_t ip);                 /* quem ligou para ca */
 int rede_aceito(uint32_t ip);                      /* com ps5.txt, so o IP dele */
 int rede_ps5_ligado(void);
@@ -84,6 +89,7 @@ int rede_no_cabo(void);                            /* o PS5 fala pelo cabo USB *
 
 /* -- video.c -------------------------------------------------------------------- */
 void video_iniciar(void);
+int video_sem_chip(void);                          /* 1 = so ha decodificador por programa neste aparelho */
 void video_folga(double ms_abrir, double por_s);   /* no cabo: desce a taxa se o Quest nao da conta de abrir */
 const char *video_erro(void);                      /* texto para a placa */
 int video_largura(void), video_altura(void), video_e_hevc(void);

@@ -15,6 +15,7 @@
 #include "saltos.h"
 #include "mascara.h"
 #include "../modulo/abertura.h"
+#include "../src/game_fixes.h"
 #include "porta.h"
 #include "pt.h"
 
@@ -59,6 +60,7 @@ static int s_falta_arquivo;                  /* o jogo aberto nao achou um arqui
 static uint32_t s_pc;
 static car_modulo s_m;
 static uint32_t s_opcoes;                    /* chaves de teste, MOD_OP_* */
+static uint32_t s_fixes;                     /* what the open game gets, src/game_fixes.h */
 
 static uint64_t agora_ms(void)
 {
@@ -640,6 +642,7 @@ static int colocar(pid_t pid)
     mod_cabecalho *c = (mod_cabecalho *)(s_m.copia + s_m.cabecalho);
     c->pc_ip = s_pc;
     c->opcoes = s_opcoes;
+    c->fixes = s_fixes;
     if ((s_caixa ? escrever(pid, (uint64_t)base, s_m.copia, s_m.tam) : pt_copyin(pid, s_m.copia, base, s_m.tam)) != 0) {
         diga("colocar: copia falhou");
         return -1;
@@ -887,6 +890,31 @@ static int entrar_pela_porta(pid_t pid)
 }
 
 /* -- com o jogo aberto --------------------------------------------------------------- */
+#ifdef FAN_READER
+/* Test builds only: the code around each place that reads the controllers (src/fantasma.c, fan_reader). Only reads. */
+static void show_readers(pid_t pid, const char *log)
+{
+    enum { BEFORE = 0x100, ALL = 0x700, LINE = 64 };
+    static uint8_t code[ALL];
+    for (const char *p = log; (p = strstr(p, "reader of ")) != NULL; p++) {
+        const char *hex = strstr(p, ": 0x"), *end = strchr(p, '\n');
+        const char *dot = strchr(p, '.');
+        if (!hex || !dot || hex > dot || (end && dot > end))
+            continue;
+        const uint64_t at = strtoull(hex + 2, NULL, 16);
+        if (at < 0x10000 || ler(pid, at - BEFORE, code, sizeof code) != 0) {
+            diga("code: 0x%llx cannot be read", (unsigned long long)at);
+            continue;
+        }
+        for (int i = 0; i < ALL; i += LINE) {
+            char line[LINE * 2 + 1];
+            for (int k = 0; k < LINE; k++)
+                snprintf(line + 2 * k, 3, "%02x", code[i + k]);
+            diga("code: %+05d %s", i - BEFORE, line);
+        }
+    }
+}
+#endif
 static void passar_log(pid_t pid, uint64_t *lido)
 {
     const mod_cabecalho *c = (const mod_cabecalho *)(s_m.copia + s_m.cabecalho);
@@ -901,6 +929,9 @@ static void passar_log(pid_t pid, uint64_t *lido)
     if (ler(pid, log + i, b, a) != 0 || (n > a && ler(pid, log, b + a, n - a) != 0))
         return;
     b[n] = 0;
+#ifdef FAN_READER
+    show_readers(pid, b);
+#endif
     if (strstr(b, "falta no jogo: "))
         s_falta_arquivo = 1;
     if (s_log) {
@@ -1495,6 +1526,21 @@ uint32_t residente_ip_quest(void)
     return ip ? ip : ip_do_arquivo(PASTA "/pc.txt");
 }
 int biblioteca_ligada(void);
+void residente_quest_em(uint32_t ip)   /* ouvir_quest e tunel.c */
+{
+    if (!ip || ip == s_ouvido)
+        return;
+    s_ouvido = ip;
+    char t[INET_ADDRSTRLEN];
+    const struct in_addr a = {.s_addr = ip};
+    inet_ntop(AF_INET, &a, t, sizeof t);
+    diga("achar: Quest em %s", t);
+    FILE *f = fopen(PASTA "/quest.txt", "w");
+    if (f) {
+        fprintf(f, "%s\n", t);
+        fclose(f);
+    }
+}
 static void *ouvir_quest(void *x)
 {
     (void)x;
@@ -1528,15 +1574,7 @@ static void *ouvir_quest(void *x)
         }
         if (n < 8 || memcmp(b, "NXVR", 4) || de.sin_addr.s_addr == s_ouvido || biblioteca_ligada())
             continue;
-        s_ouvido = de.sin_addr.s_addr;
-        char t[INET_ADDRSTRLEN];
-        inet_ntop(AF_INET, &de.sin_addr, t, sizeof t);
-        diga("achar: Quest em %s", t);
-        FILE *f = fopen(PASTA "/quest.txt", "w");
-        if (f) {
-            fprintf(f, "%s\n", t);
-            fclose(f);
-        }
+        residente_quest_em(de.sin_addr.s_addr);
     }
     return NULL;
 }
@@ -1592,6 +1630,7 @@ static void sair_do_antigo(const char *vivo, const char *sair)
 
 void biblioteca_preparar(void);
 void biblioteca_iniciar(void);
+void tunel_iniciar(void);
 static void ler_pc(void) { s_pc = residente_ip_quest(); }
 
 /* A captura de video e som do PS5 (modo hardware e som do jogo) e um programa a parte, por seguranca: se ela cair, o
@@ -1679,6 +1718,7 @@ int main(void)
     pthread_t ta;
     if (pthread_create(&ta, NULL, ouvir_quest, NULL) == 0)
         pthread_detach(ta);
+    tunel_iniciar();        /* os oculos que o PS5 nao consegue chamar (Steam Frame) */
     cabo_iniciar();         /* o Quest no USB do console, se houver */
     vr1_iniciar();          /* o programa dos jogos de PS VR1 */
     biblioteca_iniciar();   /* a lista de jogos e o "abrir" do menu do Quest */
@@ -1701,6 +1741,8 @@ int main(void)
         esquecer();
         free(s_m.copia);
         memset(&s_m, 0, sizeof s_m);
+        s_fixes = game_fixes(titulo);
+        diga("fixes for %s: 0x%x", titulo, s_fixes);
         s_opcoes = 0;
         if ((f = fopen(PASTA "/opcoes.txt", "r"))) {
             if (fscanf(f, "%u", &s_opcoes) != 1)

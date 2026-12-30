@@ -41,6 +41,25 @@ int main(void)
     CHECA(!strncmp(t, "cabecalho\n", 10) && strstr(t, "log do Quest x.x.x.x") && strstr(t, "COMECO x.x.x.x"));
     CHECA(strstr(t, "QUEDA: ip x.x.x.x fw 13.60") && strstr(t, "ANTES") && strstr(t, "[...]"));
     CHECA(!strstr(t, "192.168") && !strstr(t, "10.0.0.7") && !strstr(t, "SOBRA") && !strstr(t, "captura.log"));
+    /* the live file: what was said before the folder, each line at once, no addresses, the last run kept */
+    const char *vivo = "../build/testes/rel/NexoVR-log.txt";
+    grava(vivo, "last run\n", 0, "");
+    diario_arquivo(p);
+    diario(4, "PS5 at 192.168.1.9");
+    f = fopen(vivo, "rb");
+    t[fread(t, 1, sizeof t - 1, f)] = 0;
+    fclose(f);
+    CHECA(strstr(t, "log do Quest x.x.x.x") && strstr(t, "PS5 at x.x.x.x\n") && !strstr(t, "192.168") && !strstr(t, "last run"));
+    f = fopen("../build/testes/rel/NexoVR-log-previous.txt", "rb");
+    CHECA(f != NULL);
+    if (f) { t[fread(t, 1, sizeof t - 1, f)] = 0; fclose(f); CHECA(!strcmp(t, "last run\n")); }
+    for (int i = 0; i < 60000; i++) diario(4, "%080d", i);   /* past 4 MB: starts a new one */
+    struct stat e;
+    CHECA(!stat(vivo, &e) && e.st_size < (off_t)VIVO_CABE + 2000);
+    diario_ps5((const uint8_t *)"ps5 10.0.0.7", 12);
+    f = fopen("../build/testes/rel/NexoVR-log-PS5.txt", "rb");
+    CHECA(f != NULL);
+    if (f) { t[fread(t, 1, sizeof t - 1, f)] = 0; fclose(f); CHECA(!strcmp(t, "ps5 x.x.x.x")); }
     printf("%s: relatorio com o registro do PS5\n", s_erros ? "FALHOU" : "OK");
     return s_erros != 0;
 }

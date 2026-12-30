@@ -7,6 +7,7 @@
  * AImageReader; a thread de desenho pega sempre a imagem mais nova. */
 #include "comum.h"
 #include "nexo.h"
+#include "aparelho.h"
 
 _Atomic uint32_t g_prontos;   /* imagens entregues ao leitor, desde sempre (o desenho conta quantas ja pegou) */
 
@@ -27,6 +28,21 @@ _Atomic uint32_t g_prontos;   /* imagens entregues ao leitor, desde sempre (o de
    a poe em modo "nao bloquear"): dois quadros que chegam juntos perdiam um (~8 por s). Entao pegamos cada imagem no
    instante em que ela chega e guardamos numa fila nossa; o desenho tira dela, o mais antigo primeiro. */
 #define FILA_IMG 4
+/* 1 = Android offers no chip for the video here, only its own decoders on the CPU (Steam Frame's Lepton, until Valve opens the chip) */
+int video_sem_chip(void)
+{
+    static const char *const tipos[] = {"video/hevc", "video/avc"};
+    for (int i = 0; i < 2; i++) {
+        AMediaCodec *c = AMediaCodec_createDecoderByType(tipos[i]);
+        char *nome = NULL;
+        const int chip = c && AMediaCodec_getName(c, &nome) == AMEDIA_OK && nome && !ap_por_programa(nome);
+        LOGI("video: %s opens with %s", tipos[i], nome ? nome : "nothing");
+        if (nome) AMediaCodec_releaseName(c, nome);
+        if (c) AMediaCodec_delete(c);
+        if (chip) return 0;
+    }
+    return 1;
+}
 static void perdeu(void) { atomic_fetch_add(&g_med.pulados, 1); atomic_fetch_add(&g_med.t_perdidos, 1); }
 static pthread_mutex_t s_fila_trava = PTHREAD_MUTEX_INITIALIZER;
 static AImage *s_fila[FILA_IMG];
@@ -35,7 +51,12 @@ static void chegou_imagem(void *c, AImageReader *r)
 {
     (void)c;
     AImage *im = NULL;
-    if (AImageReader_acquireNextImage(r, &im) != AMEDIA_OK || !im) return;
+    const media_status_t e = AImageReader_acquireNextImage(r, &im);
+    if (e != AMEDIA_OK || !im) {
+        static int dito;
+        if (!dito++) LOGW("video: the reader refused a picture (%d)", e);
+        return;
+    }
     atomic_fetch_add(&g_prontos, 1);
     pthread_mutex_lock(&s_fila_trava);
     if (s_nfila == FILA_IMG) {           /* atrasou demais: solta o mais velho */
@@ -259,7 +280,7 @@ static int criar_decodificador(int w, int h)
             atomic_store(&s_erro, "WAITING FOR THE PS5 IMAGE");
             return 0;
         }
-    atomic_store(&s_erro, "THIS QUEST CANNOT OPEN THE VIDEO");
+    atomic_store(&s_erro, "THIS HEADSET CANNOT OPEN THE VIDEO");
     return -1;
 }
 
@@ -442,6 +463,7 @@ static void *servidor(void *x)
             struct sockaddr_in de;
             socklen_t k = sizeof de;
             const int fd = accept(ouvinte, (struct sockaddr *)&de, &k);
+            de.sin_addr.s_addr = rede_origem(de.sin_addr.s_addr);
             if (fd >= 0 && !rede_aceito(de.sin_addr.s_addr)) close(fd);
             else if (fd >= 0) {
                 if (s_fd >= 0) close(s_fd);
