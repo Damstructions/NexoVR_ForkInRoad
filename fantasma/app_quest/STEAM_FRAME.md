@@ -1,7 +1,8 @@
 # NexoVR on Steam Frame
 
-Status: on a real Frame the app opens and starts NexoVR on the PS5, but the PS5's calls never reached the app. The app now opens the
-connections itself (below); **that part has not been tried on a headset or a console yet.**
+Status: tried on a real Frame with a PS5 on 2026-12-30. The app opens, starts NexoVR on the PS5, connects by the way below, and
+Resident Evil 4 runs. Open there: cutscenes do not play properly, the controllers point a little too high, and the shotgun's fore-end
+cannot be pumped.
 
 The same `NexoVR.apk` serves Quest and Steam Frame. On the Frame it runs inside Lepton, Valve's Android container, and OpenXR is
 SteamVR's.
