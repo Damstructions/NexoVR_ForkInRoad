@@ -165,6 +165,19 @@ int main(int argc, char **argv)
             CHECK(fabs(vp[0] - (1.5 - sin(g * grau))) < 1e-3 && fabs(vp[2] - (-2.0 - cos(g * grau))) < 1e-3);
             CHECK(fabsf(fabsf(vq[1] * qg[1] + vq[3] * qg[3]) - 1) < 1e-4f);
         }
+        {   /* the game asks to centre: twice within a second counts twice; on every frame, only for the first second */
+            uint32_t ms = 0, n = cab_centre_count();
+            CHECK(cab_game_centre(now, &ms) == 1 && cab_centre_count() == n + 1);
+            CHECK(cab_game_centre(now + 400000, &ms) == 1 && ms == 400 && cab_centre_count() == n + 2);
+            CHECK(cab_game_centre(now + 1300000, &ms) == 1 && ms == 900 && cab_centre_count() == n + 3);
+            int done = 0;
+            const uint64_t t0 = now + 5000000;
+            for (int i = 0; i < 300; i++) done += cab_game_centre(t0 + (uint64_t)i * 16667, &ms);
+            CHECK(done == 60 && ms == 16);
+            CHECK(cab_game_centre(t0 + 299 * 16667 + 200000, &ms) == 1 && cab_centre_count() == n + 64);
+            CHECK(cab_avisar_centro() == 1 && cab_avisar_centro() == 0);   /* the person's own, from above; the game's add none */
+            fan_pose_at(now, &p);
+        }
         uint8_t rr[0x100], gg[0x20] = {0x20};
         const int32_t h = FAN_HMD_HANDLE;
         memcpy(gg + 4, &h, 4); memcpy(gg + 16, &now, 8);

@@ -245,16 +245,17 @@ static int h_sceHmd2GazeGetResult(const uint32_t *p, uint8_t *o)
 }
 static int h_sceHmd2InternalGazeStart(void) { olhar_disse(2, "sceHmd2InternalGazeStart", 0, 0); return 0; }
 static int h_sceHmd2InternalGazeStop(void) { olhar_disse(3, "sceHmd2InternalGazeStop", 0, 0); return 0; }
-/* O jogo pede para centralizar (aparelho). Se pedisse sem parar, a cabeca ficaria presa: so o primeiro. */
+/* O jogo pede para centralizar (aparelho): ver cab_game_centre. The log gives the time since the request before it; under 1000 ms
+ * is one that older versions dropped. */
 static int h_centralizar(int aparelho)
 {
-    static uint64_t antes;
-    const uint64_t agora = r_sceKernelGetProcessTime();
-    if (agora - __atomic_exchange_n(&antes, agora, __ATOMIC_RELAXED) > 1000000) {
-        fan_host_log("modulo: o jogo pediu para centralizar (0x%x)%s", (unsigned)aparelho, fan_ao_vivo & 4 ? ": ignorado (chave 4)" : "");
-        if (!(fan_ao_vivo & 4))
-            cab_centrar();
-    }
+    static int ditos;
+    uint32_t ms = 0;
+    const int ignora = (fan_ao_vivo & 4) != 0;
+    const int feito = !ignora && cab_game_centre(r_sceKernelGetProcessTime(), &ms);
+    if (__atomic_fetch_add(&ditos, 1, __ATOMIC_RELAXED) < 1000)
+        fan_host_log("modulo: o jogo pediu para centralizar (0x%x)%s, %u ms depois do pedido anterior", (unsigned)aparelho,
+                     ignora ? ": ignorado (chave 4)" : feito ? "" : ": ignorado (pede sem parar)", ms);
     return 0;
 }
 /* O estado do jogo para o sistema. Sem um PS VR2 na porta dele, o PS5 pode dizer que o jogo esta em segundo plano

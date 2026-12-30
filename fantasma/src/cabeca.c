@@ -275,6 +275,28 @@ void cab_centrar(void)
         s.pedido = 1;
     pthread_mutex_unlock(&s_lock);
 }
+/* The game itself asks to centre. Every request counts, as on a PS VR2: a game may ask twice within a second (Resident Evil 4,
+ * where a kick or a knife escape starts and where it ends), and the second one used to be dropped while the game was told it had
+ * been done, so it went on with a centre that was never set. Only a game that asks on every frame is cut off, after a second,
+ * until it stops: the head would be held in place for good. */
+#define ASK_GAP_US 100000            /* closer together than this: one same run of requests */
+#define ASK_RUN_US 1000000
+int cab_game_centre(uint64_t now, uint32_t *since_ms)
+{
+    static uint64_t last, run;
+    pthread_mutex_lock(&s_lock);
+    const uint64_t gap = last ? now - last : UINT64_MAX;
+    if (gap >= ASK_GAP_US)
+        run = now;
+    last = now;
+    const int take = now - run < ASK_RUN_US;
+    pthread_mutex_unlock(&s_lock);
+    if (since_ms)
+        *since_ms = gap / 1000 > 999999 ? 999999 : (uint32_t)(gap / 1000);
+    if (take)
+        cab_centrar();
+    return take;
+}
 static int cab_pose_nova(uint64_t t, fan_pose *o);
 int cab_pose(uint64_t t, fan_pose *o)
 {
