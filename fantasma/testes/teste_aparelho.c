@@ -39,5 +39,17 @@ int main(void)
     ver(OLHO[ap_degrau(AP_FRACO, 0, 0)][0] == 1728 && OLHO[ap_degrau(AP_FRACO, 5, 0)][0] == 1440 && OLHO[ap_degrau(AP_FRACO, 6, 0)][0] == 1728, "Quest 1: comeca em 1728x1901");
     ver(ap_hz(AP_FRACO, 90, 1) == 72 && ap_hz(AP_FRACO, 60, 1) == 60 && ap_hz(AP_FRACO, 60, 0) == 72 && ap_hz(AP_FRACO, 5, 1) == 0, "Quest 1: 72 Hz, ou 60 se a tela aceitar");
     ver(ap_kbps(AP_FRACO, 0, 100000) == 50000 && ap_kbps(AP_FRACO, 1, 150000) == 70000 && ap_kbps(AP_FRACO, 0, 30000) == 30000, "Quest 1: 50 Mbps no Wi-Fi, 70 no cabo");
+    ver(ap_runtime_frame("{\"runtime\":{\"library_path\":\"/data/steamvr/runtime/bin/androidarm64/vrclient.so\"}}") && !ap_runtime_frame(""),
+        "Steam Frame: found by its OpenXR runtime");
+    ver(ap_por_programa("c2.android.hevc.decoder") && ap_por_programa("OMX.google.h264.decoder") && !ap_por_programa("c2.qti.hevc.decoder"),
+        "Steam Frame: CPU decoder told from a chip");
+    int frame = 1;
+    for (int t = AP_FRAME; t <= AP_FRAME_SW; t++) {
+        frame &= OLHO[ap_degrau(t, 0, 0)][0] == 2304 && OLHO[ap_degrau(t, ap_res(t, 4), 0)][0] == 2880 && ap_melhor(t) == 1 && ap_pior(t) == 3;
+        frame &= ap_hz(t, 90, 0) == 90 && ap_hz(t, 60, 0) == 120;
+    }
+    ver(frame, "Steam Frame: starts at 2304x2534, 2880x3168 only by hand, 90 or 120 Hz");
+    ver(ap_kbps(AP_FRAME, 0, 100000) == 100000 && ap_kbps(AP_FRAME_SW, 0, 70000) == 30000 && ap_kbps(AP_FRAME_SW, 1, 150000) == 30000,
+        "Steam Frame: 30 Mbps when the CPU opens the video");
     return ruim;
 }

@@ -216,7 +216,21 @@ static void send_palms(XrSpace chao, XrTime xt, double agora, int foco)
     rede_para_ps5(d);
 }
 
-int entrada_criar(XrInstance in, XrSession se)
+/* what a controller has, for one interaction profile. Refused = that controller only; the others go on */
+typedef struct { XrAction *a; const char *c; } ligacao;
+static void sugerir(XrInstance in, const char *perfil, const ligacao *l, uint32_t n)
+{
+    XrActionSuggestedBinding sb[40];
+    if (n > sizeof sb / sizeof sb[0]) return;
+    for (uint32_t i = 0; i < n; i++) sb[i] = (XrActionSuggestedBinding){*l[i].a, caminho(in, l[i].c)};
+    const XrInteractionProfileSuggestedBinding pb = {.type = XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING,
+                                                     .interactionProfile = caminho(in, perfil), .countSuggestedBindings = n,
+                                                     .suggestedBindings = sb};
+    const XrResult r = xrSuggestInteractionProfileBindings(in, &pb);
+    if (r != XR_SUCCESS) LOGW("controles: ligacoes recusadas em %s (%d)", perfil, r);
+}
+
+int entrada_criar(XrInstance in, XrSession se, int frame_controls)
 {
     XrActionSetCreateInfo ci = {.type = XR_TYPE_ACTION_SET_CREATE_INFO, .priority = 0};
     snprintf(ci.actionSetName, sizeof ci.actionSetName, "jogo");
@@ -239,7 +253,7 @@ int entrada_criar(XrInstance in, XrSession se)
     a_menu = acao(XR_ACTION_TYPE_BOOLEAN_INPUT, "menu", "Menu");
     a_vibrar = acao(XR_ACTION_TYPE_VIBRATION_OUTPUT, "vibrar", "Haptics");
 
-    static const struct { XrAction *a; const char *c; } L[] = {
+    static const ligacao L[] = {
         {&a_pega, "/user/hand/left/input/grip/pose"},         {&a_pega, "/user/hand/right/input/grip/pose"},
         {&a_mira, "/user/hand/left/input/aim/pose"},          {&a_mira, "/user/hand/right/input/aim/pose"},
         {&a_gatilho, "/user/hand/left/input/trigger/value"},  {&a_gatilho, "/user/hand/right/input/trigger/value"},
@@ -257,14 +271,33 @@ int entrada_criar(XrInstance in, XrSession se)
         {&a_menu, "/user/hand/left/input/menu/click"},
         {&a_vibrar, "/user/hand/left/output/haptic"},         {&a_vibrar, "/user/hand/right/output/haptic"},
     };
-    XrActionSuggestedBinding sb[sizeof L / sizeof L[0]];
-    for (size_t i = 0; i < sizeof L / sizeof L[0]; i++) sb[i] = (XrActionSuggestedBinding){*L[i].a, caminho(in, L[i].c)};
-    XrInteractionProfileSuggestedBinding pb = {.type = XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING,
-                                               .interactionProfile = caminho(in, "/interaction_profiles/oculus/touch_controller"),
-                                               .countSuggestedBindings = sizeof sb / sizeof sb[0],
-                                               .suggestedBindings = sb};
-    XrResult r = xrSuggestInteractionProfileBindings(in, &pb);
-    if (r != XR_SUCCESS) LOGW("controles: ligacoes recusadas (%d)", r);
+    sugerir(in, "/interaction_profiles/oculus/touch_controller", L, sizeof L / sizeof L[0]);
+    /* Steam Frame: the left hand has a D-pad and View where a Touch has X, Y and Menu; the right hand has A, B, X, Y. As in Valve's own
+     * translation of a Touch, the lowest button is A/X and the other three are B/Y.
+     * https://partner.steamgames.com/doc/steamhardware/steamframe/input */
+    static const ligacao F[] = {
+        {&a_pega, "/user/hand/left/input/grip/pose"},         {&a_pega, "/user/hand/right/input/grip/pose"},
+        {&a_mira, "/user/hand/left/input/aim/pose"},          {&a_mira, "/user/hand/right/input/aim/pose"},
+        {&a_gatilho, "/user/hand/left/input/trigger/value"},  {&a_gatilho, "/user/hand/right/input/trigger/value"},
+        {&a_aperto, "/user/hand/left/input/squeeze/value"},   {&a_aperto, "/user/hand/right/input/squeeze/value"},
+        {&a_gat_toque, "/user/hand/left/input/trigger/touch"}, {&a_gat_toque, "/user/hand/right/input/trigger/touch"},
+        {&a_baixo, "/user/hand/left/input/dpad_down/click"},  {&a_baixo, "/user/hand/right/input/a/click"},
+        {&a_baixo_toque, "/user/hand/left/input/dpad_down/touch"}, {&a_baixo_toque, "/user/hand/right/input/a/touch"},
+        {&a_cima, "/user/hand/left/input/dpad_up/click"},     {&a_cima, "/user/hand/right/input/b/click"},
+        {&a_cima, "/user/hand/left/input/dpad_left/click"},   {&a_cima, "/user/hand/right/input/x/click"},
+        {&a_cima, "/user/hand/left/input/dpad_right/click"},  {&a_cima, "/user/hand/right/input/y/click"},
+        {&a_cima_toque, "/user/hand/left/input/dpad_up/touch"},    {&a_cima_toque, "/user/hand/right/input/b/touch"},
+        {&a_cima_toque, "/user/hand/left/input/dpad_left/touch"},  {&a_cima_toque, "/user/hand/right/input/x/touch"},
+        {&a_cima_toque, "/user/hand/left/input/dpad_right/touch"}, {&a_cima_toque, "/user/hand/right/input/y/touch"},
+        {&a_stick, "/user/hand/left/input/thumbstick"},       {&a_stick, "/user/hand/right/input/thumbstick"},
+        {&a_stick_clique, "/user/hand/left/input/thumbstick/click"},
+        {&a_stick_clique, "/user/hand/right/input/thumbstick/click"},
+        {&a_stick_toque, "/user/hand/left/input/thumbstick/touch"},
+        {&a_stick_toque, "/user/hand/right/input/thumbstick/touch"},
+        {&a_menu, "/user/hand/left/input/view/click"},
+        {&a_vibrar, "/user/hand/left/output/haptic"},         {&a_vibrar, "/user/hand/right/output/haptic"},
+    };
+    if (frame_controls) sugerir(in, "/interaction_profiles/valve/frame_controller_valve", F, sizeof F / sizeof F[0]);
     for (int m = 0; m < 2; m++) {
         XrActionSpaceCreateInfo sc = {.type = XR_TYPE_ACTION_SPACE_CREATE_INFO, .subactionPath = s_mao[m],
                                       .poseInActionSpace = {.orientation.w = 1}};
@@ -274,7 +307,7 @@ int entrada_criar(XrInstance in, XrSession se)
         xrCreateActionSpace(se, &sc, &s_mira[m]);
     }
     XrSessionActionSetsAttachInfo ai = {.type = XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO, .countActionSets = 1, .actionSets = &s_conj};
-    r = xrAttachSessionActionSets(se, &ai);
+    const XrResult r = xrAttachSessionActionSets(se, &ai);
     if (r != XR_SUCCESS) LOGW("controles: conjunto nao ligou (%d)", r);
     return 0;
 }

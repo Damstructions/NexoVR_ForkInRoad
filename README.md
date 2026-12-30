@@ -25,6 +25,7 @@ PS VR1 (PS4) games also work in part: that support is **experimental**.
 **Quest 2** with a **PS5 on firmware 13.60**. Support for Quest Pro, 3 and 3S and for other firmware versions is experimental.
 The original Quest (Quest 1) has its own app, `NexoVR-Quest1.apk`, with lighter settings. It is experimental too: it may stutter. Tell us how it goes.
 Played by us: Horizon Call of the Mountain, No Man's Sky, Beat Saber, Synapse, Paint the Town Red VR.  
+**Steam Frame** support is in the code but **not tested on a headset yet**: see [the notes](fantasma/app_quest/STEAM_FRAME.md).  
 Reported working by players: Pistol Whip, Vertigo 2, Moss, Demeo, Angry Birds VR, Tennis On-Court, Switchback VR. [Full list](https://nexovr.app/games.html).
 
 ## Install

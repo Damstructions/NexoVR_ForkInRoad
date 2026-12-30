@@ -84,6 +84,7 @@ int rede_no_cabo(void);                            /* o PS5 fala pelo cabo USB *
 
 /* -- video.c -------------------------------------------------------------------- */
 void video_iniciar(void);
+int video_sem_chip(void);                          /* 1 = so ha decodificador por programa neste aparelho */
 void video_folga(double ms_abrir, double por_s);   /* no cabo: desce a taxa se o Quest nao da conta de abrir */
 const char *video_erro(void);                      /* texto para a placa */
 int video_largura(void), video_altura(void), video_e_hevc(void);
