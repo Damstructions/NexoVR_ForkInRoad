@@ -111,6 +111,22 @@ static void calm(float v[3], float from, float full)
     for (int i = 0; i < 3; i++) v[i] *= k;
 }
 
+/* The runtime may go on giving a pose it only guesses (valid, not tracked), or none: then the aim drifts and nothing shows it.
+ * One line every 5 s, only when it happened. */
+static void tracking_note(int m, int guessed, int held, double now)
+{
+    static int frames[2], n_guessed[2], n_held[2];
+    static double since[2];
+    if (since[m] == 0) since[m] = now;
+    frames[m]++, n_guessed[m] += guessed, n_held[m] += held;
+    if (now - since[m] < 5000) return;
+    if (n_guessed[m] || n_held[m])
+        LOGI("controllers: %s hand, of %d poses %d were guessed by the headset and %d were the last good one held", m ? "right" : "left",
+             frames[m], n_guessed[m], n_held[m]);
+    frames[m] = n_guessed[m] = n_held[m] = 0;
+    since[m] = now;
+}
+
 static void por32(uint8_t *d, int i, uint32_t v) { memcpy(d + i, &v, 4); }
 static void por16(uint8_t *d, int i, uint16_t v) { memcpy(d + i, &v, 2); }
 static void por64(uint8_t *d, int i, uint64_t v) { memcpy(d + i, &v, 8); }
@@ -454,7 +470,7 @@ static void enviar_maos(XrSession se, XrSpace chao, XrTime xt, double t, double 
         por64(d, 16, (uint64_t)llround(agora * 1000.0));
         d[78] = d[79] = 128;
         uint16_t bits = m ? 4 : 0;
-        int tem_pose = 0;
+        int tem_pose = 0, guessed = 0, held = 0;
         if (s_presente[m]) {
             bits |= 2;
             const float gat = real(se, a_gatilho, m), apt = real(se, a_aperto, m);
@@ -492,6 +508,7 @@ static void enviar_maos(XrSession se, XrSpace chao, XrTime xt, double t, double 
             if (xrLocateSpace(s_pega[m], chao, xt, &pg) == XR_SUCCESS && xrLocateSpace(s_mira[m], chao, xt, &mr) == XR_SUCCESS &&
                 (pg.locationFlags & ok) == ok && (mr.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT)) {
                 bits |= 1;
+                guessed = !(pg.locationFlags & XR_SPACE_LOCATION_POSITION_TRACKED_BIT) || !(mr.locationFlags & XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT);
                 float p[3] = {pg.pose.position.x, pg.pose.position.y, pg.pose.position.z};
                 float q[4] = {mr.pose.orientation.x, mr.pose.orientation.y, mr.pose.orientation.z, mr.pose.orientation.w};
                 float lin[3], ang[3];
@@ -517,8 +534,9 @@ static void enviar_maos(XrSession se, XrSpace chao, XrTime xt, double t, double 
             porf(d, 24, s_ultima[m].p, 3);
             porf(d, 36, s_ultima[m].q, 4);
             bits |= 2 | 1;
-            tem_pose = 1;
+            tem_pose = held = 1;
         }
+        if (tem_pose) tracking_note(m, guessed, held, agora);
         if (!tem_pose) s_antes[m].tem = 0;
         if (menu && tem_pose && !atomic_load(&g_ctl_live)) {   /* our menu is open: the game's own pointer goes under the floor, or two lines show. Still
                                      tracked, so that no game stops to ask for its controllers */

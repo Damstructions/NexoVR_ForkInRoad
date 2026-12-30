@@ -18,7 +18,8 @@ uint64_t fan_host_now_us(void)
     struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
     return (uint64_t)t.tv_sec * 1000000 + (uint64_t)t.tv_nsec / 1000;
 }
-void fan_host_log(const char *f, ...) { va_list a; va_start(a, f); if (real) { vprintf(f, a); puts(""); } va_end(a); }
+static char shot[300]; static int shots_seen;
+void fan_host_log(const char *f, ...) { va_list a; va_start(a, f); if (!strncmp(f, "shot:", 5)) { vsnprintf(shot, sizeof shot, f, a); shots_seen++; } else if (real) { vprintf(f, a); puts(""); } va_end(a); }
 #define CHECK(c) do { if (!(c)) { fails++; if (fails < 20) printf("FALHOU linha %d: %s\n", __LINE__, #c); } } while (0)
 
 static void verdade(double t, float *yaw, float *yv, float *x, float *xv)
@@ -105,6 +106,12 @@ int main(int argc, char **argv)
         uint8_t dois[0x80 + 4]; memset(dois, 0xee, sizeof dois);     /* os dois de uma vez: so o direito ligado */
         CHECK(fan_scePadVrControllerReadCombinedState(esq, dir, dois) == 0 && !memcmp(dois, st, 4));
         CHECK(dois[4] == 128 && dois[5] == 128 && dois[8] == 255 && dois[9] == 1 && dois[0x0c] == 0 && dois[0x0d] == 200);
+        {   /* one line for one pull of the trigger, with the aim and not the Sense's own direction (32 degrees lower) */
+            float a[3], off; const char *t = strstr(shot, "aims ");
+            CHECK(shots_seen == 1 && !strncmp(shot, "shot: right hand", 16) && t);
+            CHECK(t && sscanf(t, "aims %f %f %f; %f", a, a + 1, a + 2, &off) == 4 && fabsf(a[1]) < 0.011f && fabsf(a[0] * a[0] + a[2] * a[2] - 1) < 0.03f && off > 5 && off < 90);
+            CHECK(fan_scePadVrControllerReadCombinedState(esq, dir, dois) == 0 && shots_seen == 1);   /* still held */
+        }
         CHECK(!dois[0x70] && dois[0x71] == 1 && dois[0x80] == 0xee && fan_scePadVrControllerReadCombinedState(dir, esq, dois) != 0);
         CHECK(fan_scePadVrControllerReadState(esq, st) == 0 && !st[0x40]);
         const uint64_t depois = now + 20000;
@@ -254,6 +261,28 @@ int main(int argc, char **argv)
         memcpy(m + 24, palms, 24); CHECK(cab_palms(m, 79, now) == 0);
         const uint32_t other = 99; memcpy(m + 8, &other, 4); CHECK(cab_palms(m, 80, now) == 0);
         memcpy(m + 8, &ses, 4); CHECK(cab_palms(m, 80, now) == 1);
+    }
+    {   /* a recentre, the player's or the game's, moves the head and the hand as one: seen from the head, the hand stays put */
+        float seen[3][7];
+        uint8_t h[80] = {0}, m[80] = {0};
+        const float hand[13] = {0.4f, 1.3f, -0.2f, 0.1f, 0.5f, 0, 0.86023f};
+        uint32_t n = 1; const uint32_t ses = 77; const uint16_t bits = 7; uint16_t asked = 0;
+        cab_avisar_centro(); now += 600000;
+        for (int k = 0; k < 3; k++) {
+            now += 10000; const uint64_t rel = 10001 + 10000 * (uint64_t)k; const float turned[7] = {0.3f, 1.5f, 0.2f, 0, 0.6f, 0, 0.8f};
+            montar(h, n, 77, rel, 0); memcpy(h + 24, turned, sizeof turned); memset(h + 52, 0, 24);
+            asked = k > 0; memcpy(h + 14, &asked, 2);                 /* k 1: the player asks; k 2: the game */
+            CHECK(cab_pacote(h, 80, now, r) == 1);
+            if (k == 2) cab_centrar();
+            memcpy(m, "FANC", 4); memcpy(m + 4, &n, 4); memcpy(m + 8, &ses, 4); memcpy(m + 12, &bits, 2); memcpy(m + 16, &rel, 8); memcpy(m + 24, hand, sizeof hand);
+            CHECK(cab_controle(m, 80, now) == 1); n++;
+            fan_pose p1; fan_controle c1; fan_pose_at(now, &p1); fan_controle_at(1, now, &c1);
+            const float back[4] = {-p1.quat[0], -p1.quat[1], -p1.quat[2], p1.quat[3]}, d[3] = {c1.pos[0] - p1.pos[0], c1.pos[1] - p1.pos[1], c1.pos[2] - p1.pos[2]};
+            fan_qrot(back, d, seen[k]); fan_qmul(back, c1.quat, seen[k] + 3);
+            for (int i = 0; k && i < 7; i++) CHECK(fabsf(seen[k][i] - seen[0][i]) < 1e-3f);
+            if (k) CHECK(fabsf(p1.quat[1]) < 1e-3f && fabsf(p1.pos[0]) < 1e-3f);
+        }
+        CHECK(cab_avisar_centro() == 1);
     }
     printf("%s: pior erro de previsao %.2f graus e %.1f mm, com 100 graus/s, 30 ms adiante e 2%% de perda\n", fails ? "FALHOU" : "OK", pior, pior_x * 1000);
     return fails != 0;

@@ -1144,6 +1144,60 @@ static void two_hands(const fan_controle c[2], uint64_t now)
     pthread_mutex_unlock(&lock);
 }
 
+/* One log line for each shot (the trigger passing half way): where the gun pointed, as the game was told. "off the eye" is the angle
+ * between that and the line from the head to the hand: small when the sights are held up to the eye, so a shot that misses with a
+ * small number was not spoilt by the pose. "moved" is how far the aim turned in the last tenth of a second (a flinch on the trigger). */
+static float angle_between(const float a[3], const float b[3])
+{
+    const float n = __builtin_sqrtf((a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) * (b[0] * b[0] + b[1] * b[1] + b[2] * b[2]));
+    float k = n > 1e-6f ? (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / n : 1;
+    k = k > 1 ? 1 : k < -1 ? -1 : k;
+    long double r;                   /* acos, by the x87: the module has no libm, only the few functions in mini.c */
+    __asm__("fpatan" : "=t"(r) : "0"((long double)k), "u"((long double)__builtin_sqrtf(1 - k * k)) : "st(1)", "cc");
+    return (float)r * 180.0f / PI_F;
+}
+static void shots(const fan_controle c[2], uint64_t now)
+{
+    enum { PAST = 32 };
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static struct { uint64_t when; float aim[3]; } past[2][PAST];
+    static unsigned n[2], said;
+    static int down[2];
+    static uint32_t centre;
+    static uint64_t centred;
+    const float up = FAN_SENSE_GRAUS * PI_F / 360.0f, raise[4] = {sinf(up), 0, 0, cosf(up)}, ahead[3] = {0, 0, -1};
+    fan_pose head;
+    fan_pose_at(0, &head);
+    pthread_mutex_lock(&lock);
+    if (!centred || head.centro != centre) centre = head.centro, centred = now;
+    for (int i = 0; i < 2; i++) {
+        if (!c[i].conectado || !c[i].rastreado) { down[i] = 0; n[i] = 0; continue; }
+        float q[4], aim[3];
+        fan_qmul(c[i].quat, raise, q);   /* a Sense points below its aim */
+        fan_qrot(q, ahead, aim);
+        const int was = down[i];
+        down[i] = c[i].gatilho >= (was ? 90 : 128);
+        if (down[i] && !was && said < 3000) {
+            float moved = 0;
+            for (unsigned k = 1; k <= n[i] && k <= PAST; k++) {
+                const unsigned at = (n[i] - k) % PAST;
+                if (now - past[i][at].when > 100000) break;
+                const float a = angle_between(past[i][at].aim, aim);
+                if (a > moved) moved = a;
+            }
+            const float line[3] = {c[i].pos[0] - head.pos[0], c[i].pos[1] - head.pos[1], c[i].pos[2] - head.pos[2]};
+            said++;
+            fan_host_log("shot: %s hand at %.2f %.2f %.2f aims %.2f %.2f %.2f; %.1f degrees off the eye, moved %.1f in 0.1 s; head %.2f %.2f %.2f; centre %u, %.1f s ago",
+                         i ? "right" : "left", (double)c[i].pos[0], (double)c[i].pos[1], (double)c[i].pos[2], (double)aim[0], (double)aim[1],
+                         (double)aim[2], (double)angle_between(line, aim), (double)moved, (double)head.pos[0], (double)head.pos[1],
+                         (double)head.pos[2], centre, (double)(now - centred) / 1e6);
+        }
+        past[i][n[i] % PAST].when = now;
+        memcpy(past[i][n[i]++ % PAST].aim, aim, 12);
+    }
+    pthread_mutex_unlock(&lock);
+}
+
 /* Os dois controles de uma vez, 0x80 bytes: 0 botoes dos dois juntos, 4 e 5 analogico esquerdo, 8 e 9 o direito,
  * 0xc e 0xd gatilhos, 0x10 toques, 0x70 e 0x71 ligados. Tirado de como o HITMAN World of Assassination le a resposta
  * (eboot 01.038: a chamada em 0xf17996, com o buffer em +0x360 e o proximo em +0x3e0; "ligados" em 0xf178ae). */
@@ -1167,6 +1221,7 @@ int fan_scePadVrControllerReadCombinedState(int esq, int dir, void *state)
     }
     const uint64_t agora_us = fan_host_now_us();
     two_hands(c, agora_us);
+    shots(c, agora_us);
     memcpy(r + 0x68, &agora_us, 8);
     const uint32_t botoes = c[0].botoes | c[1].botoes, toques = c[0].toques | c[1].toques | botoes;   /* quem aperta encosta */
     memcpy(r, &botoes, 4);
