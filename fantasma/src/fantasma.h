@@ -79,7 +79,9 @@ typedef struct {
     uint8_t formato;                 /* como a TV o mostra: 0 = inteiro, igual; ver cabeca.h */
     uint8_t inteira;                 /* modo hardware: 1 = a imagem da TV traz so este quadro, na altura toda (jogo a 60);
                                         0 = dois quadros por imagem, um em cada metade (jogo acima de 60) */
-    uint8_t plana;                   /* 1 = o jogo mandou uma tela plana (camada 0x12, SetParamWithBuffer): t_plana */
+    uint8_t plana;                   /* 1 = o jogo mandou uma tela plana (camada 0x12, SetParamWithBuffer): t_plana;
+                                        2 = a mesma pelo SetParam comum: a textura e a da camada registrada num_mundo */
+    uint8_t sem_mundo;               /* 1 = so paineis (0x11): preto no lugar do mundo */
     uint8_t painel;                  /* 1 = a camada de cima e um painel plano (camada 0x11): uma textura so, sem curvas */
     uint8_t aviso, num_aviso;        /* painel plano (camada 0x11) por cima da camada de cima: 0 = nao ha; senao como painel */
     float tan3[2][4], recorte3[2][4]; /* onde ele fica em cada olho e o pedaco da textura (o "carregando" do HITMAN) */

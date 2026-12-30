@@ -70,6 +70,7 @@ static inline int ci_traduzir(const uint8_t *b, int n, ci_quadro *o)
             memcpy(s + 0x20, b + 0xa8, 16);
             memcpy(s + 0x30, b + 0xb8, 4);
             memcpy(s + 0x34, b + 0xbc, 36);
+            serve = 1;               /* so paineis tambem serve: o fundo fica preto */
         }
         memcpy(s, &tipo, 4);
         memcpy(s + 4, &num, 4);

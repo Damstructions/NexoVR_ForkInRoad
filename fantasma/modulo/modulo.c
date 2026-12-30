@@ -416,6 +416,7 @@ static int h_spb(uint32_t imagem, uint64_t quadro, const void *param, const void
             fan_pose_at(0, &c);
             memcpy(q.cam[j] + 0x68, c.pos, 12);
             memcpy(q.cam[j] + 0x74, c.quat, 16);
+            q.cam[j][0x9c] = 0;          /* ja tem a pose: o SetParam nao a troca de novo */
         }
     const struct { const void *c; uint32_t n; } d = {q.reg, (uint32_t)q.n};
     void *b[4] = {(void *)&d, NULL, NULL, NULL};
