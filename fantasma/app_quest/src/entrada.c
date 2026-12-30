@@ -492,11 +492,12 @@ static void enviar_maos(XrSession se, XrSpace chao, XrTime xt, double t, double 
             if (xrLocateSpace(s_pega[m], chao, xt, &pg) == XR_SUCCESS && xrLocateSpace(s_mira[m], chao, xt, &mr) == XR_SUCCESS &&
                 (pg.locationFlags & ok) == ok && (mr.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT)) {
                 bits |= 1;
-                const float p[3] = {pg.pose.position.x, pg.pose.position.y, pg.pose.position.z};
-                const float q[4] = {mr.pose.orientation.x, mr.pose.orientation.y, mr.pose.orientation.z, mr.pose.orientation.w};
+                float p[3] = {pg.pose.position.x, pg.pose.position.y, pg.pose.position.z};
+                float q[4] = {mr.pose.orientation.x, mr.pose.orientation.y, mr.pose.orientation.z, mr.pose.orientation.w};
                 float lin[3], ang[3];
                 velocidades(m, p, q, t, lin, ang);
                 runtime_speed(&vg, &vm, lin, ang);
+                co_apply(&g_aj.ctl, m, p, q, lin, ang);
                 calm(lin, 0.05f, 0.35f);   /* m/s */
                 calm(ang, 0.15f, 1.0f);    /* rad/s */
                 porf(d, 24, p, 3);
@@ -519,7 +520,7 @@ static void enviar_maos(XrSession se, XrSpace chao, XrTime xt, double t, double 
             tem_pose = 1;
         }
         if (!tem_pose) s_antes[m].tem = 0;
-        if (menu && tem_pose) {   /* our menu is open: the game's own pointer goes under the floor, or two lines show. Still
+        if (menu && tem_pose && !atomic_load(&g_ctl_live)) {   /* our menu is open: the game's own pointer goes under the floor, or two lines show. Still
                                      tracked, so that no game stops to ask for its controllers */
             float p[3];
             const float down[4] = {-0.70710678f, 0, 0, 0.70710678f}, still[6] = {0};
