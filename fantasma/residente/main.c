@@ -15,6 +15,7 @@
 #include "saltos.h"
 #include "mascara.h"
 #include "../modulo/abertura.h"
+#include "../src/game_fixes.h"
 #include "porta.h"
 #include "pt.h"
 
@@ -59,6 +60,7 @@ static int s_falta_arquivo;                  /* o jogo aberto nao achou um arqui
 static uint32_t s_pc;
 static car_modulo s_m;
 static uint32_t s_opcoes;                    /* chaves de teste, MOD_OP_* */
+static uint32_t s_fixes;                     /* what the open game gets, src/game_fixes.h */
 
 static uint64_t agora_ms(void)
 {
@@ -640,6 +642,7 @@ static int colocar(pid_t pid)
     mod_cabecalho *c = (mod_cabecalho *)(s_m.copia + s_m.cabecalho);
     c->pc_ip = s_pc;
     c->opcoes = s_opcoes;
+    c->fixes = s_fixes;
     if ((s_caixa ? escrever(pid, (uint64_t)base, s_m.copia, s_m.tam) : pt_copyin(pid, s_m.copia, base, s_m.tam)) != 0) {
         diga("colocar: copia falhou");
         return -1;
@@ -1738,6 +1741,8 @@ int main(void)
         esquecer();
         free(s_m.copia);
         memset(&s_m, 0, sizeof s_m);
+        s_fixes = game_fixes(titulo);
+        diga("fixes for %s: 0x%x", titulo, s_fixes);
         s_opcoes = 0;
         if ((f = fopen(PASTA "/opcoes.txt", "r"))) {
             if (fscanf(f, "%u", &s_opcoes) != 1)

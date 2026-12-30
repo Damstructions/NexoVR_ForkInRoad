@@ -991,7 +991,7 @@ void esp_registrar(int inicio, void *const *imagens, int n)
             if (ditos++ < 12)
                 fan_host_log("espelho: imagem %d registrada, %u camadas, a do mundo e a %d, tipo 0x%x (segunda 0x%x)", inicio + i, d->n,
                              k < d->n && k < 8 ? (int)k : -1, d->camada[0], d->n > 1 ? d->camada[0x130 / 4] : 0u);
-            for (uint32_t j = 0; k >= d->n && j < d->n && j < 8; j++)   /* sem mundo: a tela plana ou o painel */
+            for (uint32_t j = 0; fan_fixes & FIX_FLAT_SCENES && k >= d->n && j < d->n && j < 8; j++)   /* sem mundo: a tela plana ou o painel */
                 if ((d->camada[j * 0x130 / 4] & 0xff) == 0x11 || (d->camada[j * 0x130 / 4] & 0xff) == 0x12)
                     k = j;
             if (k >= d->n || k >= 8)

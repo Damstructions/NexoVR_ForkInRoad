@@ -9,6 +9,7 @@
 #include "relatar.h"
 #include "aparelho.h"
 #include "marca_nome.h"
+#include "game_offsets.h"
 
 #define GL_GLEXT_PROTOTYPES
 #include <GLES3/gl3.h>
@@ -75,7 +76,7 @@ enum {
     T_CONFIRME, T_BAIXAR_NAO, T_IP_TIT, T_IP_ONDE, T_B_PROCURAR, T_IP_RUIM, T_IP_NAO, T_LIGOU_NAO, T_LIGOU,
     T_REL_JOGO, T_REL_NENHUM, T_REL_N1, T_REL_N2, T_REL_ENVIAR, T_REL_INDO, T_REL_FOI,
     T_REL_COD, T_REL_OK, T_REL_ESPACO, T_REL_VAZIO, T_REL_DICA,
-    T_CTL, T_CTL_TILT, T_CTL_TURN, T_CTL_FORWARD, T_CTL_UP, T_CTL_RESET, N_T
+    T_CTL, T_CTL_TILT, T_CTL_TURN, T_CTL_FORWARD, T_CTL_UP, T_CTL_RESET, T_CTL_GAME, N_T
 };
 static const char *const TX[N_T][2] = {   /* ingles, portugues */
     [T_CONEXAO] = {"Connection", "Conexão"},
@@ -263,6 +264,7 @@ static const char *const TX[N_T][2] = {   /* ingles, portugues */
     [T_CTL_FORWARD] = {"Distance  (+ forward, - back)", "Distância  (+ frente, - trás)"},
     [T_CTL_UP] = {"Height  (+ up, - down)", "Altura  (+ cima, - baixo)"},
     [T_CTL_RESET] = {"Reset", "Zerar"},
+    [T_CTL_GAME] = {"Saved for this game only", "Vale só para este jogo"},
     [T_LIGOU] = {"NexoVR is running on the PS5", "NexoVR ligado no PS5"},
 };
 static char s_lingua_quest[8];
@@ -307,6 +309,24 @@ static void meta_gravar(void)
 }
 
 static char s_jogo[16];                     /* o jogo aberto agora */
+/* The controller offset belongs to the game: g_aj.ctl is the open one's. Test builds before this had a single offset, in
+ * nexovr.txt, and were only played with Resident Evil 4: it goes to that game, and its lines stay for whoever goes back. */
+static char s_file_offsets[512];
+static controller_offset_t s_old_ctl;
+static void ctl_load(void)
+{
+    g_aj.ctl = go_get(s_jogo);
+    LOGI("controllers: offset of %s: tilt %d turn %d forward %d up %d", s_jogo[0] ? s_jogo : "no game", g_aj.ctl.tilt, g_aj.ctl.turn, g_aj.ctl.forward, g_aj.ctl.up);
+}
+static void ctl_read(void)
+{
+    go_read(s_file_offsets);
+    if ((s_old_ctl.tilt || s_old_ctl.turn || s_old_ctl.forward || s_old_ctl.up) && go_find("PPSA07411") < 0) {
+        go_set("PPSA07411", s_old_ctl);
+        go_write(s_file_offsets);
+    }
+    ctl_load();
+}
 static int entre(int v, int a, int b, int padrao) { return v < a || v > b ? padrao : v; }
 static void perfil_acertar(perfil_t *p)
 {
@@ -319,8 +339,9 @@ void ajustes_ler(const char *pasta)
     snprintf(s_pasta, sizeof s_pasta, "%s", pasta ? pasta : ".");
     snprintf(s_arquivo, sizeof s_arquivo, "%s/nexovr.txt", pasta ? pasta : ".");
     snprintf(s_arquivo_jogos, sizeof s_arquivo_jogos, "%s/nexovr_jogos.txt", pasta ? pasta : ".");
+    snprintf(s_file_offsets, sizeof s_file_offsets, "%s/nexovr_offsets.txt", pasta ? pasta : ".");
     FILE *f = fopen(s_arquivo, "r");
-    if (!f) { meta_ler(); return; }
+    if (!f) { meta_ler(); ctl_read(); return; }
     char l[96];
     while (fgets(l, sizeof l, f)) {
         int v;
@@ -335,8 +356,10 @@ void ajustes_ler(const char *pasta)
         A(qual) A(kbps) A(teto_wifi) A(teto_cabo) A(vibrar) A(ambiente) A(lingua) A(sessoes) A(lembrete) A(programa)
         A(res) A(nivel) A(teto) A(debug) A(dicas) A(sons) A(apresentou) A(bib_tipo)
         A(bib_lista) A(plano) A(pos_alt) A(pos_dist)
-        A(ctl.tilt) A(ctl.turn) A(ctl.forward) A(ctl.up)
 #undef A
+#define C(n) if (!strcmp(k, "ctl." #n)) s_old_ctl.n = v;
+        C(tilt) C(turn) C(forward) C(up)
+#undef C
     }
     fclose(f);
     g_aj.bib_lista = g_aj.bib_lista == 1;
@@ -344,11 +367,7 @@ void ajustes_ler(const char *pasta)
     if (g_aj.pos_alt < -100 || g_aj.pos_alt > 100) g_aj.pos_alt = 0;
     if (g_aj.pos_dist < 80 || g_aj.pos_dist > 300) g_aj.pos_dist = 0;
     if (g_aj.pos_dist) s_raio = (float)g_aj.pos_dist / 100.0f;
-    g_aj.ctl.tilt = entre(g_aj.ctl.tilt, -CO_DEGREES, CO_DEGREES, 0);
-    g_aj.ctl.turn = entre(g_aj.ctl.turn, -CO_DEGREES, CO_DEGREES, 0);
-    g_aj.ctl.forward = entre(g_aj.ctl.forward, -CO_CM, CO_CM, 0);
-    g_aj.ctl.up = entre(g_aj.ctl.up, -CO_CM, CO_CM, 0);
-    LOGI("controllers: offset tilt %d turn %d forward %d up %d", g_aj.ctl.tilt, g_aj.ctl.turn, g_aj.ctl.forward, g_aj.ctl.up);
+    ctl_read();
     meta_ler();
     perfil_acertar(&g_aj.p);
     g_aj.kbps = entre(g_aj.kbps, 5000, 150000, KBPS_PADRAO);
@@ -376,8 +395,10 @@ void ajustes_gravar(void)
     A(qual) A(kbps) A(teto_wifi) A(teto_cabo) A(vibrar) A(ambiente) A(lingua) A(sessoes) A(lembrete) A(programa)
     A(res) A(nivel) A(teto) A(debug) A(dicas) A(sons) A(apresentou) A(bib_tipo)
     A(bib_lista) A(plano) A(pos_alt) A(pos_dist)
-    A(ctl.tilt) A(ctl.turn) A(ctl.forward) A(ctl.up)
 #undef A
+#define C(n) if (s_old_ctl.n) fprintf(f, "ctl." #n "=%d\n", s_old_ctl.n);
+    C(tilt) C(turn) C(forward) C(up)
+#undef C
 #undef B
     fclose(f);
 }
@@ -1493,8 +1514,9 @@ static int *ctl_value(int k) { return k == 0 ? &g_aj.ctl.tilt : k == 1 ? &g_aj.c
 static void controller_panel(void)
 {
     static const int names[4] = {T_CTL_TILT, T_CTL_TURN, T_CTL_FORWARD, T_CTL_UP}, steps[4] = {-5, -1, 1, 5};
+    txt(T(T_CTL_GAME), MA_X + 32, 24, 19, 2, C_SUAVE, 0);
     for (int k = 0; k < 4; k++) {
-        const float y = 34 + 138 * (float)k;
+        const float y = 66 + 130 * (float)k;
         char v[16];
         txt(T(names[k]), MA_X + 32, y, 19, 1, C_MUTE, 0);
         for (int i = 0; i < 4; i++) {
@@ -1508,7 +1530,7 @@ static void controller_panel(void)
         const int n = *ctl_value(k);
         snprintf(v, sizeof v, n ? "%+d%s" : "%d%s", n, k < 2 ? "°" : " cm");
         txt_meio(v, MA_X + 32 + 207, y + 34, 56, 27, 2, n ? C_BRANCO : C_SUAVE, 1);
-        tela_linha(MA_X + 32, y + 113.5f, MA_X + MA_W - 32, y + 113.5f, 1.5f, C_LINHA);
+        tela_linha(MA_X + 32, y + 108.5f, MA_X + MA_W - 32, y + 108.5f, 1.5f, C_LINHA);
     }
     botao(MA_X + 32, 590, MA_W - 64, 58, T(T_CTL_RESET), 0, A_CTL, 4);
 }
@@ -1806,8 +1828,9 @@ static void clicar(const alvo_t *a)
             const int most = a->a < 2 ? CO_DEGREES : CO_CM, v = *ctl_value(a->a) + a->b;
             *ctl_value(a->a) = v < -most ? -most : v > most ? most : v;
         }
-        LOGI("controllers: offset tilt %d turn %d forward %d up %d", g_aj.ctl.tilt, g_aj.ctl.turn, g_aj.ctl.forward, g_aj.ctl.up);
-        ajustes_gravar();
+        go_set(s_jogo, g_aj.ctl);
+        go_write(s_file_offsets);
+        ctl_load();
         break;
     case A_BARRA:
         if (a->a == 0 && s_vivo) atomic_store(&g_menu_aberto, 0);
@@ -2304,7 +2327,7 @@ void menu_quadro(const float cab_pos[3], const float cab_q[4], const float mira_
     const int est = g_bib.estado, ja_aberto = M.abrindo[0] && !strcmp(g_bib.aberto, M.abrindo);
     memcpy(no_ps5, g_bib.aberto, 16);
     pthread_mutex_unlock(&g_bib.trava);
-    if (strcmp(no_ps5, s_jogo) && (no_ps5[0] || !vivo)) memcpy(s_jogo, no_ps5, 16);
+    if (strcmp(no_ps5, s_jogo) && (no_ps5[0] || !vivo)) { memcpy(s_jogo, no_ps5, 16); ctl_load(); }
     if (vivo && !s_vivo) {   /* o jogo comecou a chegar: o menu sai da frente */
         if (!s_queda) {   /* voltar de uma queda nao e outra sessao, nem fecha o que a pessoa abriu */
             if (s_carregando && s_opac > 0.5f) s_solta = 0.001f;

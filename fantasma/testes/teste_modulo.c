@@ -421,6 +421,7 @@ int main(int argc, char **argv)
     s_base = base, s_base_tam = tam;
     const mod_cabecalho *cc = (const mod_cabecalho *)(s_m.copia + s_m.cabecalho);
     ((mod_cabecalho *)cc)->pc_ip = htonl(INADDR_LOOPBACK);
+    ((mod_cabecalho *)cc)->fixes = 1;   /* FIX_FLAT_SCENES (src/game_fixes.h), for the Resident Evil 4 scene below */
     memcpy(base, s_m.copia, tam);
     const mod_importa *imp = car_na_copia(&s_m, cc->importa);
     for (uint32_t i = 0; i < cc->nimporta; i++) {

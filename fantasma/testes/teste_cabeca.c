@@ -38,6 +38,7 @@ static void montar(uint8_t *b, uint32_t seq, uint32_t ses, uint64_t rel, double 
 int main(int argc, char **argv)
 {
     uint8_t b[80], r[16];
+    fan_fixes = game_fixes("PPSA07411");   /* the fixes are tested on; what a game without them gets is at each one */
     fan_pose p;
     if (argc > 2 && !strcmp(argv[1], "rede")) {
         real = 1;
@@ -125,6 +126,11 @@ int main(int argc, char **argv)
             CHECK(!memcmp(r3 + 0xa0, &depois, 8) && !memcmp(r3 + 0xa8, &depois, 8) && r3[0x1a8] == 0xee);
             for (int i = 0xb0; i < 0x1a8; i++) CHECK(r3[i] == 0);
             CHECK(!memcmp(r3 + 0x58, &tag, 8) && !memcmp(r3 + 0x54, &speeds, 4) && !memcmp(res + 0x54, &speeds, 4));
+            fan_fixes = 0;
+            memset(r3, 0xee, sizeof r3);
+            CHECK(fan_sceVrTracker2GetResult(g3, r3) == 0 && !memcmp(r3 + 0x60, res + 0x60, 0x40) && r3[0x54] == 0 && r3[0x9f] == 0);
+            for (int i = 0xa0; i < 0x1a8; i++) CHECK(r3[i] == 0xee);
+            fan_fixes = game_fixes("PPSA07411");
         }
         {   /* the hand is pulled back along the game's axes: the sensor says so on top of gravity, and calms down after */
             float a0[3], a1[3], up = 0, d = 0;
@@ -200,6 +206,10 @@ int main(int argc, char **argv)
             for (int i = 0; i < 300; i++) done += cab_game_centre(t0 + (uint64_t)i * 16667, &ms);
             CHECK(done == 60 && ms == 16);
             CHECK(cab_game_centre(t0 + 299 * 16667 + 200000, &ms) == 1 && cab_centre_count() == n + 64);
+            fan_fixes = 0;               /* a second request within a second is dropped */
+            CHECK(cab_game_centre(t0 + 20000000, &ms) == 1 && cab_game_centre(t0 + 20400000, &ms) == 0 && ms == 400);
+            CHECK(cab_game_centre(t0 + 21500000, &ms) == 1 && cab_centre_count() == n + 66);
+            fan_fixes = game_fixes("PPSA07411");
             CHECK(cab_avisar_centro() == 1 && cab_avisar_centro() == 0);   /* the person's own, from above; the game's add none */
             fan_pose_at(now, &p);
         }

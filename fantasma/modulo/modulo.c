@@ -246,7 +246,7 @@ static int h_sceHmd2GazeGetResult(const uint32_t *p, uint8_t *o)
 static int h_sceHmd2InternalGazeStart(void) { olhar_disse(2, "sceHmd2InternalGazeStart", 0, 0); return 0; }
 static int h_sceHmd2InternalGazeStop(void) { olhar_disse(3, "sceHmd2InternalGazeStop", 0, 0); return 0; }
 /* O jogo pede para centralizar (aparelho): ver cab_game_centre. The log gives the time since the request before it; under 1000 ms
- * is one that older versions dropped. */
+ * is one that is dropped without FIX_EVERY_CENTRE. */
 static int h_centralizar(int aparelho)
 {
     static int ditos;
@@ -396,7 +396,7 @@ static int h_spb(uint32_t imagem, uint64_t quadro, const void *param, const void
     if (param)
         memcpy(&p, param, sizeof p);
     ci_quadro q;
-    if (__atomic_load_n(&s_jogo_registrou, __ATOMIC_RELAXED) || !p.c || p.n < 1 || imagem >= 16 || !ci_traduzir(p.c, p.n, &q))
+    if (__atomic_load_n(&s_jogo_registrou, __ATOMIC_RELAXED) || !p.c || p.n < 1 || imagem >= 16 || !ci_traduzir(p.c, p.n, &q, fan_fixes & FIX_FLAT_SCENES))
         return fan_sceHmd2ReprojectionSetParam(imagem, quadro, param, rastro);
     static int antes = -1, ditos;
     const int agora = p.c[0] | p.n << 8 | (p.n > 1 ? p.c[CI_PASSO] << 16 : 0);
@@ -417,7 +417,8 @@ static int h_spb(uint32_t imagem, uint64_t quadro, const void *param, const void
             fan_pose_at(0, &c);
             memcpy(q.cam[j] + 0x68, c.pos, 12);
             memcpy(q.cam[j] + 0x74, c.quat, 16);
-            q.cam[j][0x9c] = 0;          /* ja tem a pose: o SetParam nao a troca de novo */
+            if (fan_fixes & FIX_FLAT_SCENES)
+                q.cam[j][0x9c] = 0;      /* ja tem a pose: o SetParam nao a troca de novo */
         }
     const struct { const void *c; uint32_t n; } d = {q.reg, (uint32_t)q.n};
     void *b[4] = {(void *)&d, NULL, NULL, NULL};
@@ -1696,7 +1697,8 @@ __asm__(".text\n.hidden mod_retomar\n.globl mod_retomar\nmod_retomar:\n"
 /* Na linha principal do jogo, antes da primeira instrucao dele. */
 static void iniciar(void)
 {
-    fan_host_log("modulo: dentro do jogo");
+    fan_fixes = fan_cabecalho.fixes;
+    fan_host_log("modulo: dentro do jogo, fixes 0x%x", fan_fixes);
     vigiar_queda();
     if (fan_cabecalho.opcoes & MOD_OP_MEMORIA_ANTES)
         esp_reservar();

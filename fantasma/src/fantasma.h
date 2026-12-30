@@ -33,6 +33,8 @@ extern volatile unsigned fan_frame_us;
  * cabeca conta a partir de onde estava ao centralizar (centro na altura dos olhos, nao no chao); 4 = ignora o
  * pedido do jogo de centralizar; 8 = a cabeca nao sai do centro (so gira). Temporario: prova do Out of Bounds. */
 extern volatile unsigned fan_ao_vivo;
+#include "game_fixes.h"
+extern volatile unsigned fan_fixes;                    /* what this game gets: FIX_* of game_fixes.h; 0 = nothing special */
 /* A referencia que o jogo escolheu para as posicoes (sceVrTracker2SetCoordinateSystem): 0 o chao sob a cabeca, 1 os olhos
  * de quem centralizou (jogos sentados), 2 a sala. So a 1 muda a altura: as posicoes passam a contar a partir dos olhos. */
 extern volatile int fan_coordenadas;

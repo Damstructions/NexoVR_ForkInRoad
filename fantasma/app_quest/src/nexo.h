@@ -83,7 +83,7 @@ typedef struct {
     int debug, dicas, sons, apresentou;
     int plano, pos_alt, pos_dist;        /* menu plano em vez de curvo; altura (cm) e distancia (cm) deixadas com a alca */
     int bib_lista, bib_tipo;   /* biblioteca: 0 capas, 1 lista; 0 todos, 1 VR2, 2 VR1 */
-    controller_offset_t ctl;   /* how the controllers sit in the hands, for every game */
+    controller_offset_t ctl;   /* how the controllers sit in the hands, in the open game (game_offsets.h) */
 } ajustes_t;
 extern ajustes_t g_aj;
 extern _Atomic int g_menu_aberto;

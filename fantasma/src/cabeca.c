@@ -107,7 +107,8 @@ static void centrar(const float pos[3], const float q[4])
     s.centro[2] = pos[2];
     s.vezes++;
     s.pedido = 0;
-    memset(s_fixas, 0, sizeof s_fixas);   /* they count from the old centre, and the hands already follow the new one */
+    if (fan_fixes & FIX_EVERY_CENTRE)
+        memset(s_fixas, 0, sizeof s_fixas);   /* they count from the old centre, and the hands already follow the new one */
 }
 
 static void para_jogo(float pos[3], float q[4], float lin[3], float ang[3])
@@ -275,11 +276,12 @@ void cab_centrar(void)
     pthread_mutex_lock(&s_lock);
     if (s.st.sessao) {
         centrar(s.pos, s.q);
+        memset(s_fixas, 0, sizeof s_fixas);
     } else
         s.pedido = 1;
     pthread_mutex_unlock(&s_lock);
 }
-/* The game itself asks to centre. Every request counts, as on a PS VR2: a game may ask twice within a second (Resident Evil 4,
+/* The game itself asks to centre. Without FIX_EVERY_CENTRE, one that comes within a second of the last is dropped. With it, every request counts, as on a PS VR2: a game may ask twice within a second (Resident Evil 4,
  * where a kick or a knife escape starts and where it ends), and the second one used to be dropped while the game was told it had
  * been done, so it went on with a centre that was never set. Only a game that asks on every frame is cut off, after a second,
  * until it stops: the head would be held in place for good. */
@@ -293,7 +295,7 @@ int cab_game_centre(uint64_t now, uint32_t *since_ms)
     if (gap >= ASK_GAP_US)
         run = now;
     last = now;
-    const int take = now - run < ASK_RUN_US;
+    const int take = fan_fixes & FIX_EVERY_CENTRE ? now - run < ASK_RUN_US : gap > 1000000;
     pthread_mutex_unlock(&s_lock);
     if (since_ms)
         *since_ms = gap / 1000 > 999999 ? 999999 : (uint32_t)(gap / 1000);
@@ -545,7 +547,7 @@ int cab_controle_at(int lado, uint64_t t, fan_controle *o)
         memcpy(o->lin_vel, s_mao[lado].lin, 12);
         memcpy(o->ang_vel, s_mao[lado].ang, 12);
         para_jogo(o->pos, o->quat, o->lin_vel, o->ang_vel);
-        if (agora < s_mao[lado].chegou + ACC_LIVE_US)
+        if (fan_fixes & FIX_HAND_MOTION && agora < s_mao[lado].chegou + ACC_LIVE_US)
             fan_qrot(s.vira, s_mao[lado].acc, o->lin_acc);
     }
     pthread_mutex_unlock(&s_lock);

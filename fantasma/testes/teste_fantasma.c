@@ -164,6 +164,7 @@ int main(void)
         fan_quadro u;
         fan_pose cab;
         uint64_t f = 2000, p = 0;
+        fan_fixes = game_fixes("PPSA07411");
 #define QUADRO(n, im) do { const struct { const void *c; int32_t quantas; } pr = {c, n}; now += 2 * FAN_FRAME_US; f++;                  \
         CHECK(fan_sceHmd2ReprojectionBeginFrame(f) == 0 && fan_sceHmd2ReprojectionGetPredictedDisplayTime(f, &p) == 0);          \
         CHECK(fan_sceHmd2ReprojectionSetParam(im, p, &pr, NULL) == 0 && fan_sceVideoOutSubmitFlip(vh, im, 1, (int64_t)p) == 0);   \
@@ -214,6 +215,21 @@ int main(void)
         memcpy(c[0] + 0x74, g, 16);
         QUADRO(1, 3);
         CHECK(!u.sem_mundo && !u.plana && !u.painel && !u.aviso);
+        fan_fixes = 0;                   /* any other game: as before the fix */
+        CHECK(fan_sceVideoOutRegisterBuffers2(vh, 0, 0, imgs, 3, NULL, 0, NULL) == 0);
+        c[0][0x9c] = 1;
+        QUADRO(1, 3);
+        CHECK(u.quat[3] == 1.0f && !u.pos[0]);
+        memset(c, 0, sizeof c);
+        c[0][0] = 0x12, c[0][4] = 2;
+        memcpy(c[0] + 8, re4, sizeof re4);
+        QUADRO(1, 3);
+        CHECK(u.plana == 1 && u.num_mundo == 0);
+        c[0][0] = 0x11;
+        QUADRO(1, 3);
+        CHECK(!u.sem_mundo && !u.plana);
+        CHECK(fan_sceVideoOutUnregisterBuffers(vh, 0) == 0 && fan_sceVideoOutSubmitFlip(vh, 3, 1, 1) != 0);
+        CHECK(!game_fixes("PPSA05666") && !game_fixes("") && game_fixes("PPSA07412") == game_fixes("PPSA07411"));
     }
     printf("%s: 36000 quadros, giro %.1f a %.1f graus, esperas de fila %d, %d linhas de log\n",
            fails ? "FALHOU" : "OK", ymin, ymax, full, logs);

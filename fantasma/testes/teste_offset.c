@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 LPZ (NexoVR). Additional terms under GPL section 7: see NOTICE.md
  * The controller offset: which way each number goes, on each hand, and the speed of a moved point. */
-#include "../app_quest/src/controller_offset.h"
+#include "../app_quest/src/game_offsets.h"
 #include <stdio.h>
 static int bad;
 static void see(int ok, const char *o) { printf("%s: %s\n", ok ? "ok" : "WRONG", o); bad |= !ok; }
@@ -50,5 +50,18 @@ int main(void)
     const float q_before[4] = {0.1f, 0.2f, 0.3f, 0.9f};
     co_apply(&(controller_offset_t){0}, 0, pz, q, lz, w);
     see(!memcmp(q, q_before, sizeof q) && pz[0] == 1 && lz[2] == 6, "all at zero changes nothing");
+    const char *file = "../build/testes/offsets.txt";
+    go_set("PPSA07411", (controller_offset_t){30, 0, 0, 0});
+    go_set("PPSA15035", (controller_offset_t){-99, 2, 3, -99});
+    go_set("", (controller_offset_t){1, 0, 0, 0});
+    go_set("PPSA15035", (controller_offset_t){0});
+    go_write(file);
+    go_set("PPSA07411", (controller_offset_t){0});
+    go_read(file);
+    see(s_ngo == 3 && go_get("PPSA07411").tilt == 30, "each game keeps its own offset");
+    see(go_find("PPSA15035") >= 0 && !go_get("PPSA15035").tilt && !go_get("PPSA15035").up, "back to zero is remembered too");
+    see(go_find("PPSA02110") < 0 && !go_get("PPSA02110").tilt && go_get("").tilt == 1, "a game never adjusted has none");
+    go_set("PPSA02110", (controller_offset_t){-99, 99, 99, -99});
+    see(go_get("PPSA02110").tilt == -CO_DEGREES && go_get("PPSA02110").forward == CO_CM, "kept within the limits");
     return bad;
 }

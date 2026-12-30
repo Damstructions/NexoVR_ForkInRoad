@@ -23,6 +23,7 @@
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
 volatile unsigned fan_frame_us = FAN_FRAME_US_PADRAO;
 volatile unsigned fan_ao_vivo;
+volatile unsigned fan_fixes;
 volatile int fan_coordenadas = 2;
 volatile float fan_altura_olhos = 1.6f;
 static int s_disse_ritmo;
@@ -30,6 +31,7 @@ static struct {
     struct { uint64_t frame, time; } slot[FRAME_SLOTS];
     uint64_t last_time;              /* quando o ultimo quadro comecado aparece */
     fan_stats st;
+    int registered;                  /* without FIX_FLAT_SCENES: images below this one are known, whatever their set */
     uint8_t conjunto[IMAGENS];       /* de que conjunto e cada imagem registrada na porta 32, mais 1; 0 = nenhuma */
     fan_quadro param[FRAME_SLOTS], ultimo;
 } s = {.st = {.last_buffer = -1}, .ultimo = {.imagem = -1}};
@@ -303,7 +305,8 @@ int fan_sceHmd2ReprojectionDisableVrMode(void)
     s.st.vr_mode = 0;
     s.st.last_buffer = -1;
     memset(s.slot, 0, sizeof s.slot);
-    memset(s.param, 0, sizeof s.param);      /* se o jogo recomeca a contar os quadros, os de antes pareceriam mais novos */
+    if (fan_fixes & FIX_FLAT_SCENES)
+        memset(s.param, 0, sizeof s.param);  /* se o jogo recomeca a contar os quadros, os de antes pareceriam mais novos */
     s.last_time = 0;
     pthread_mutex_unlock(&s_lock);
     return 0;
@@ -574,8 +577,9 @@ int fan_sceHmd2ReprojectionSetParam(uint32_t buffer, uint64_t frame, const void 
         plana = camada;
     /* Quadro sem camada de mundo: so tela plana (0x12) ou so paineis (0x11), como uma cena de cinema com preto em volta.
      * Antes a primeira camada era lida como se fosse o mundo: o campo de visao e a pose saiam do lugar errado. */
+    const int scenes = (fan_fixes & FIX_FLAT_SCENES) != 0;
     int sem_mundo = 0;
-    if (ok && camada && !plana) {
+    if (scenes && ok && camada && !plana) {
         int mundo = 0, paineis = 0;
         const uint8_t *tela = NULL;
         for (int i = 0; i < camadas && i < 8; i++) {
@@ -610,7 +614,7 @@ int fan_sceHmd2ReprojectionSetParam(uint32_t buffer, uint64_t frame, const void 
         memcpy(q->pos, camada + 0x68, 12);
         memcpy(q->quat, camada + 0x74, 16);
         q->sem_mundo = (uint8_t)sem_mundo;
-        if (sem_mundo || (!plana && sem_pose(camada))) {   /* presa ao rosto: vale a cabeca que demos a este quadro */
+        if (sem_mundo || (scenes && !plana && sem_pose(camada))) {   /* presa ao rosto: vale a cabeca que demos a este quadro */
             fan_pose p;
             fan_pose_at(q->previsto, &p);
             memcpy(q->pos, p.pos, 12);
@@ -643,7 +647,7 @@ int fan_sceHmd2ReprojectionSetParam(uint32_t buffer, uint64_t frame, const void 
             memcpy(q->quat, frente, 16);
             memcpy(q->t_plana, plana + 0x08, 32);
             q->num_mundo = 0;
-            if (q->t_plana[3] >> 28 < 8) {
+            if (scenes && q->t_plana[3] >> 28 < 8) {
                 /* Pelo SetParam comum (Resident Evil 4, as cenas de cinema; medido) a camada nao traz textura: +0x08 diz o
                  * tamanho e +0x20 o recorte, como no painel, e a textura e a da imagem registrada. As cenas comecam com uma
                  * de 1x1: um fundo de uma cor so. */
@@ -753,7 +757,7 @@ int fan_sceHmd2ReprojectionSetParam(uint32_t buffer, uint64_t frame, const void 
         q->painel = q->aviso = 0;
         /* com camada de cima (o HITMAN manda as tres), o painel vai por cima dela: aviso, tan3 e recorte3. Dois paineis
          * sem camada de cima (um filme e a legenda dele): o primeiro toma o lugar dela e o ultimo vai por cima */
-        if (painel && !cima && primeiro != painel && por_painel(q, primeiro, 0))
+        if (scenes && painel && !cima && primeiro != painel && por_painel(q, primeiro, 0))
             por_painel(q, painel, 1);
         else if (painel)
             por_painel(q, painel, cima != NULL);
@@ -995,7 +999,8 @@ int fan_sceVrTracker2GetResult(const void *param, void *result)
         /* 0xa0: o menor espaco que um app reserva para um controle. The longer request (0x30) has the longer answer, as for the
          * head below: past 0xa0 the game used to read whatever was in its memory. The two instants at 0xa0 and 0xa8 are from
          * Othervisor, by bps2414 (GPL-3.0-or-later, ps5/libraries/vrtracker2.c). */
-        memset(r, 0, size == 0x30 ? 0x1a8 : 0xa0);
+        const int whole = (fan_fixes & FIX_HAND_MOTION) != 0;
+        memset(r, 0, whole && size == 0x30 ? 0x1a8 : 0xa0);
         rastreio(r, handle, c.conectado && c.rastreado, time);
         memcpy(r + 0x60, c.pos, 12);
         memcpy(r + 0x70, c.quat, 16);
@@ -1004,8 +1009,9 @@ int fan_sceVrTracker2GetResult(const void *param, void *result)
         /* 0x54 = 3 on a tracked controller: Othervisor's tracker answers so. Two bits beside two speeds, so most likely "the speed
          * is good" and "the turning speed is good"; at 0, a game that asks first would see a hand that never moves fast. */
         const uint32_t speeds = c.conectado && c.rastreado ? 3 : 0;
-        memcpy(r + 0x54, &speeds, 4);
-        if (size == 0x30) {
+        if (whole)
+            memcpy(r + 0x54, &speeds, 4);
+        if (whole && size == 0x30) {
             memcpy(r + 0xa0, r + 0x10, 8);
             memcpy(r + 0xa8, r + 0x10, 8);
             /* 0x58 gives back the caller's own number, from 0x20 of the request, not an instant (Othervisor, and AnyPS5's
@@ -1292,6 +1298,8 @@ int fan_sceVideoOutRegisterBuffers2(int handle, int set_index, int start_index, 
     if (handle != FAN_VO_HANDLE || !buffers || count < 1 || start_index < 0)
         return refuse("RegisterBuffers2");
     pthread_mutex_lock(&s_lock);
+    if (s.registered < start_index + count)
+        s.registered = start_index + count;
     for (int i = start_index; i < start_index + count && i < IMAGENS; i++)
         s.conjunto[i] = (uint8_t)((set_index & 0x7f) + 1);
     pthread_mutex_unlock(&s_lock);
@@ -1304,10 +1312,13 @@ int fan_sceVideoOutUnregisterBuffers(int handle, int set_index)
     if (handle != FAN_VO_HANDLE)
         return refuse("UnregisterBuffers: handle");
     pthread_mutex_lock(&s_lock);
+    const int all = !(fan_fixes & FIX_FLAT_SCENES);
+    if (all)
+        s.registered = 0, s.st.last_buffer = -1;
     /* So as deste conjunto: um jogo com um conjunto para o mundo e outro para a tela de cinema solta um e segue no outro.
-     * Antes todas saiam, e as trocas seguintes eram recusadas. */
+     * Without FIX_FLAT_SCENES todas saem, e as trocas seguintes sao recusadas. */
     for (int i = 0; i < IMAGENS; i++)
-        if (s.conjunto[i] == (set_index & 0x7f) + 1) {
+        if (all || s.conjunto[i] == (set_index & 0x7f) + 1) {
             s.conjunto[i] = 0;
             if (s.st.last_buffer == i)
                 s.st.last_buffer = -1;
@@ -1321,7 +1332,8 @@ int fan_sceVideoOutSubmitFlip(int handle, int index, int flip_mode, int64_t flip
     (void)flip_mode;
     FIRST("VideoOutSubmitFlip imagem %d quadro %lld", index, (long long)flip_arg);
     pthread_mutex_lock(&s_lock);
-    const int ok = handle == FAN_VO_HANDLE && index >= 0 && index < IMAGENS && s.conjunto[index];
+    const int ok = handle == FAN_VO_HANDLE && index >= 0 &&
+                   (fan_fixes & FIX_FLAT_SCENES ? index < IMAGENS && s.conjunto[index] : index < s.registered);
     if (ok) {
         s.st.last_buffer = index;
         s.st.submitted++;
