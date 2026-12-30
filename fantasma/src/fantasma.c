@@ -890,9 +890,23 @@ int fan_sceVrTracker2GetResult(const void *param, void *result)
         memcpy(r + 0x70, c.quat, 16);
         memcpy(r + 0x80, c.lin_vel, 12);
         memcpy(r + 0x90, c.ang_vel, 12);
+        /* 0x54 = 3 on a tracked controller: Othervisor's tracker answers so. Two bits beside two speeds, so most likely "the speed
+         * is good" and "the turning speed is good"; at 0, a game that asks first would see a hand that never moves fast. */
+        const uint32_t speeds = c.conectado && c.rastreado ? 3 : 0;
+        memcpy(r + 0x54, &speeds, 4);
         if (size == 0x30) {
             memcpy(r + 0xa0, r + 0x10, 8);
             memcpy(r + 0xa8, r + 0x10, 8);
+            /* 0x58 gives back the caller's own number, from 0x20 of the request, not an instant (Othervisor, and AnyPS5's
+             * VrTracker2ResultParameter.userTag, github.com/boykopovar/AnyPS5) */
+            memcpy(r + 0x58, (const uint8_t *)param + 0x20, 8);
+            static uint32_t said;
+            if (__atomic_load_n(&said, __ATOMIC_RELAXED) < 4 && __atomic_fetch_add(&said, 1, __ATOMIC_RELAXED) < 4) {
+                uint64_t tag;
+                memcpy(&tag, r + 0x58, 8);
+                fan_host_log("controller pose: device 0x%x, the game's own number 0x%llx, instant 0x%llx", (unsigned)handle,
+                             (unsigned long long)tag, (unsigned long long)time);
+            }
         }
         return 0;
     }
@@ -1033,12 +1047,35 @@ static void two_hands(const fan_controle c[2], uint64_t now)
     pthread_mutex_unlock(&lock);
 }
 
+#ifdef FAN_READER
+/* Test builds only (READER=1 construir_residente.sh): where the game reads the controllers. residente/main.c turns each address
+ * into the few hundred bytes of code there, to see which fields of our answer the game looks at. */
+void fan_reader(const char *what, const void *back)
+{
+    static const void *seen[6];
+    static uint32_t busy;
+    if (__atomic_exchange_n(&busy, 1, __ATOMIC_ACQUIRE))
+        return;
+    int i = 0;
+    while (i < 6 && seen[i] && seen[i] != back)
+        i++;
+    if (i < 6 && !seen[i]) {
+        seen[i] = back;
+        fan_host_log("reader of %s: 0x%llx.", what, (unsigned long long)(uintptr_t)back);
+    }
+    __atomic_store_n(&busy, 0, __ATOMIC_RELEASE);
+}
+#endif
+
 /* Os dois controles de uma vez, 0x80 bytes: 0 botoes dos dois juntos, 4 e 5 analogico esquerdo, 8 e 9 o direito,
  * 0xc e 0xd gatilhos, 0x10 toques, 0x70 e 0x71 ligados. Tirado de como o HITMAN World of Assassination le a resposta
  * (eboot 01.038: a chamada em 0xf17996, com o buffer em +0x360 e o proximo em +0x3e0; "ligados" em 0xf178ae). */
 int fan_scePadVrControllerReadCombinedState(int esq, int dir, void *state)
 {
     FIRST("PadVrControllerReadCombinedState");
+#ifdef FAN_READER
+    fan_reader("buttons", __builtin_return_address(0));
+#endif
     if (lado_de(esq) != 0 || lado_de(dir) != 1 || !state)
         return refuse("ReadCombinedState: handles ou ponteiro");
     fan_controle c[2];

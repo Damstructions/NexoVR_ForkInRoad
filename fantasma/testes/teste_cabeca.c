@@ -118,10 +118,13 @@ int main(int argc, char **argv)
         CHECK(fan_vibracao(1) == 200 && fan_vibracao(1) == 0 && fan_vibracao(0) == 0);   /* o toque curto nao se perde */
         {   /* the longer request: nothing left over from the game's memory, and nothing written past the answer */
             uint8_t g3[0x30] = {0x30}, r3[0x1a8 + 8];
+            const uint64_t tag = 0x1122334455667788ull; const uint32_t speeds = 3;
+            memcpy(g3 + 0x20, &tag, 8);
             memset(r3, 0xee, sizeof r3); memcpy(g3 + 4, &dir, 4); memcpy(g3 + 16, &depois, 8);
             CHECK(fan_sceVrTracker2GetResult(g3, r3) == 0 && !memcmp(r3 + 0x60, res + 0x60, 0x40));
             CHECK(!memcmp(r3 + 0xa0, &depois, 8) && !memcmp(r3 + 0xa8, &depois, 8) && r3[0x1a8] == 0xee);
             for (int i = 0xb0; i < 0x1a8; i++) CHECK(r3[i] == 0);
+            CHECK(!memcmp(r3 + 0x58, &tag, 8) && !memcmp(r3 + 0x54, &speeds, 4) && !memcmp(res + 0x54, &speeds, 4));
         }
         {   /* the hand is pulled back along the game's axes: the sensor says so on top of gravity, and calms down after */
             float a0[3], a1[3], up = 0, d = 0;
