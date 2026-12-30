@@ -991,18 +991,8 @@ void esp_registrar(int inicio, void *const *imagens, int n)
             if (ditos++ < 12)
                 fan_host_log("espelho: imagem %d registrada, %u camadas, a do mundo e a %d, tipo 0x%x (segunda 0x%x)", inicio + i, d->n,
                              k < d->n && k < 8 ? (int)k : -1, d->camada[0], d->n > 1 ? d->camada[0x130 / 4] : 0u);
-            for (uint32_t j = 0; fan_fixes & FIX_FLAT_SCENES && k >= d->n && j < d->n && j < 8; j++)   /* sem mundo: a tela plana ou o painel */
-                if ((d->camada[j * 0x130 / 4] & 0xff) == 0x11 || (d->camada[j * 0x130 / 4] & 0xff) == 0x12)
-                    k = j;
             if (k >= d->n || k >= 8)
-                continue;                              /* nada que saibamos desenhar */
-            if ((d->camada[k * 0x130 / 4] & 0xff) == 0x12) {
-                static int telas;
-                const uint32_t *t = d->camada + k * 0x130 / 4 + 1;
-                if (telas++ < 12)
-                    fan_host_log("cena: imagem %d e uma tela plana, %ux%u: %08x %08x %08x %08x %08x %08x %08x %08x", inicio + i,
-                                 ((t[1] >> 30) | (t[2] & 0xfffu) << 2) + 1, ((t[2] >> 14) & 0x3fffu) + 1, t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7]);
-            }
+                continue;                              /* so tela plana: ainda nao desenhamos */
             memcpy(e.olhos[inicio + i].c, d->camada + k * 0x130 / 4, 0x130);
             (void)k2;
             e.olhos[inicio + i].ncam = d->n < 4 ? d->n : 4;
@@ -1058,23 +1048,14 @@ void esp_quadro(int imagem, int64_t arg)
         if (q.num_mundo < nc)
             memcpy(e.t, e.olhos[imagem].cam[q.num_mundo] + 1, sizeof e.t);
         memset(e.c, 0, sizeof e.c);
-        if ((camada[0] & 0xff) == 0x10 && camada[17] & 0xff)   /* +0x44: ha curvas, em +0x48 e +0xa8 (largura, altura) */
+        if (camada[17] & 0xff)                      /* +0x44: ha curvas, em +0x48 e +0xa8 (largura, altura) */
             for (int k = 0; k < 4; k++)
                 memcpy(e.c[k], camada + 18 + 24 * (k / 2) + 8 * (k % 2), 32);
         if (q.plana) {                              /* tela plana: a mesma textura nos dois olhos, sem curvas */
-            if (q.plana == 1)
-                memcpy(e.t[0], q.t_plana, 32);
-            memcpy(e.t[1], e.t[0], 32);
+            memcpy(e.t[0], q.t_plana, 32);
+            memcpy(e.t[1], q.t_plana, 32);
             memset(e.c, 0, sizeof e.c);
             e.tem_cima = e.tem_aviso = 0;
-        }
-        if (q.sem_mundo) {                          /* so paineis: o mundo e a textura de um deles com as cores em zero */
-            const unsigned np = q.num_cima < nc ? q.num_cima : 0;
-            for (int o = 0; o < 2; o++) {
-                memcpy(e.t[o], e.olhos[imagem].cam[np] + 1, 32);
-                e.t[o][3] = (e.t[o][3] & ~0xfffu) | 1u << 9;
-            }
-            memset(e.c, 0, sizeof e.c);
         }
         e.q = q;
         e.arg = arg;

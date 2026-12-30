@@ -45,5 +45,4 @@ typedef struct {
     uint32_t nimporta, ntrocas;
     uint32_t pc_ip;                  /* do residente: ordem da rede */
     uint32_t opcoes;                 /* chaves de teste, MOD_OP_* */
-    uint32_t fixes;                  /* do residente: what this game gets, src/game_fixes.h */
 } mod_cabecalho;

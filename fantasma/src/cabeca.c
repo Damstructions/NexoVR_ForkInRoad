@@ -15,8 +15,6 @@
 #define MAO_ADIANTE_US 45000   /* a regua honesta deu ~70 ms do Quest ao desenho; 30 deixava os sabres atrasados */
 #define MAO_HW_EXTRA_US 35000   /* modo hardware: ~100 ms medidos contra ~48 no software, menos o que a fila cortou */
 #define VIVA_US 500000
-#define ACC_MAX 60.0f                /* m/s2, about 6 g: more is the tracking jumping */
-#define ACC_LIVE_US 100000           /* no news for this long: the hand is taken as still */
 #define PAUSA_US 3000000             /* tirou o Quest e vestiu de novo */
 
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -43,7 +41,7 @@ static struct {
     uint64_t chegou, vale_em;
     int ligado, rastreado, apertado;
     uint8_t botoes, toques, gatilho, stick[2];
-    float pos[3], q[4], lin[3], ang[3], acc[3];
+    float pos[3], q[4], lin[3], ang[3];
 } s_mao[2];
 
 /* the bare hands' palms, in the Quest's space */
@@ -86,10 +84,6 @@ uint32_t cab_centre_count(void)
     return n;
 }
 
-/* the head poses already given, see cab_pose */
-#define FIXAS 64
-static struct { uint64_t t, pedida; fan_pose p; } s_fixas[FIXAS];
-
 static void centrar(const float pos[3], const float q[4])
 {
     const float frente[3] = {0, 0, -1};
@@ -107,8 +101,6 @@ static void centrar(const float pos[3], const float q[4])
     s.centro[2] = pos[2];
     s.vezes++;
     s.pedido = 0;
-    if (fan_fixes & FIX_EVERY_CENTRE)
-        memset(s_fixas, 0, sizeof s_fixas);   /* they count from the old centre, and the hands already follow the new one */
 }
 
 static void para_jogo(float pos[3], float q[4], float lin[3], float ang[3])
@@ -260,6 +252,8 @@ int cab_pacote(const uint8_t *b, size_t n, uint64_t agora, uint8_t resp[16])
 /* Mesmo instante, mesma resposta: o jogo pode pedir a pose do mesmo quadro mais de uma vez (para desenhar e para
  * anotar na camada). Se as respostas mudarem entre os pedidos, a imagem foi desenhada num giro e anotada noutro, e
  * a correcao do giro no Quest erra: ao virar a cabeca a imagem desloca e volta. */
+#define FIXAS 64
+static struct { uint64_t t, pedida; fan_pose p; } s_fixas[FIXAS];
 static unsigned s_n_fixa;
 static struct { uint64_t pedidos, repetidos, desde; float soma_graus, maior_graus; } s_giro;
 static float graus_entre(const float a[4], const float b[4])
@@ -280,28 +274,6 @@ void cab_centrar(void)
     } else
         s.pedido = 1;
     pthread_mutex_unlock(&s_lock);
-}
-/* The game itself asks to centre. Without FIX_EVERY_CENTRE, one that comes within a second of the last is dropped. With it, every request counts, as on a PS VR2: a game may ask twice within a second (Resident Evil 4,
- * where a kick or a knife escape starts and where it ends), and the second one used to be dropped while the game was told it had
- * been done, so it went on with a centre that was never set. Only a game that asks on every frame is cut off, after a second,
- * until it stops: the head would be held in place for good. */
-#define ASK_GAP_US 100000            /* closer together than this: one same run of requests */
-#define ASK_RUN_US 1000000
-int cab_game_centre(uint64_t now, uint32_t *since_ms)
-{
-    static uint64_t last, run;
-    pthread_mutex_lock(&s_lock);
-    const uint64_t gap = last ? now - last : UINT64_MAX;
-    if (gap >= ASK_GAP_US)
-        run = now;
-    last = now;
-    const int take = fan_fixes & FIX_EVERY_CENTRE ? now - run < ASK_RUN_US : gap > 1000000;
-    pthread_mutex_unlock(&s_lock);
-    if (since_ms)
-        *since_ms = gap / 1000 > 999999 ? 999999 : (uint32_t)(gap / 1000);
-    if (take)
-        cab_centrar();
-    return take;
 }
 static int cab_pose_nova(uint64_t t, fan_pose *o);
 int cab_pose(uint64_t t, fan_pose *o)
@@ -423,15 +395,7 @@ int cab_controle(const uint8_t *b, size_t n, uint64_t agora)
     s_mao[lado].stick[0] = b[78];
     s_mao[lado].stick[1] = b[79];
     if (rastreado) {
-        /* What a Sense's accelerometer feels when the hand is pushed or pulled, from how its speed changes between two packets. */
-        const uint64_t vale_em = (uint64_t)((int64_t)relogio + s.atraso_min);
-        const int64_t dt = (int64_t)(vale_em - s_mao[lado].vale_em);
-        const int follows = !nova && dt >= 4000 && dt <= 50000;
-        for (int i = 0; i < 3; i++) {
-            const float a = follows ? (f[7 + i] - s_mao[lado].lin[i]) * 1e6f / (float)dt : 0;
-            s_mao[lado].acc[i] = follows ? 0.5f * (s_mao[lado].acc[i] + (a > ACC_MAX ? ACC_MAX : a < -ACC_MAX ? -ACC_MAX : a)) : 0;
-        }
-        s_mao[lado].vale_em = vale_em;
+        s_mao[lado].vale_em = (uint64_t)((int64_t)relogio + s.atraso_min);
         memcpy(s_mao[lado].pos, f, 12);
         for (int i = 0; i < 4; i++)
             s_mao[lado].q[i] = f[3 + i] / norma;
@@ -547,8 +511,6 @@ int cab_controle_at(int lado, uint64_t t, fan_controle *o)
         memcpy(o->lin_vel, s_mao[lado].lin, 12);
         memcpy(o->ang_vel, s_mao[lado].ang, 12);
         para_jogo(o->pos, o->quat, o->lin_vel, o->ang_vel);
-        if (fan_fixes & FIX_HAND_MOTION && agora < s_mao[lado].chegou + ACC_LIVE_US)
-            fan_qrot(s.vira, s_mao[lado].acc, o->lin_acc);
     }
     pthread_mutex_unlock(&s_lock);
     return 1;
