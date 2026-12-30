@@ -109,7 +109,7 @@ JNIEXPORT void JNICALL Java_Prova_telas(JNIEnv *e, jclass c, jstring pasta)
     {   FILE *a = fopen("/data/local/tmp/prova_arte.png", "rb");
         if (a) { static uint8_t z[24 << 20]; const size_t k = fread(z, 1, sizeof z, a); fclose(a); g_bib.fundo_img = tela_abrir_png_fora(z, k, 1920); snprintf(g_bib.fundo_id, 16, "PPSA05666"); } }
     tira("jogando"); M.modo = MODO_MINI; tira("lateral"); M.ajustes = 1; tira("lateral_ajustes");
-    g_aj.lingua = 1; s_cabo_ = 0; tira("en_lateral"); M.ajustes = 2; g_aj.ctl.tilt = 30; tira("en_lateral_controles"); g_aj.lingua = 0; tira("lateral_controles"); g_aj.lingua = 0; s_cabo_ = 1; M.ajustes = 0;
+    g_aj.lingua = 1; s_cabo_ = 0; tira("en_lateral"); g_aj.lingua = 0; s_cabo_ = 1; M.ajustes = 0;
     M.modo = MODO_CHEIO; s_carregando = 1; snprintf(M.espera, 16, "PPSA05666"); snprintf(M.abrindo, 16, "PPSA05666"); tira("carregando");
     s_cabo_ = 0; s_queda = 4; hud("hud_queda", H_QUEDA); s_queda = 1; hud("hud_espera", H_QUEDA);
     g_aj.debug = 1; hud("hud_sinal", H_SINAL); hud("hud_dica", H_DICA1);

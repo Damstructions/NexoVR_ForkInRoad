@@ -3,7 +3,6 @@
  * O menu do NexoVR no Quest: biblioteca, conexao, configuracoes e a barra de baixo. */
 #pragma once
 #include "comum.h"
-#include "controller_offset.h"
 
 #include <jni.h>
 #include <stddef.h>
@@ -83,11 +82,9 @@ typedef struct {
     int debug, dicas, sons, apresentou;
     int plano, pos_alt, pos_dist;        /* menu plano em vez de curvo; altura (cm) e distancia (cm) deixadas com a alca */
     int bib_lista, bib_tipo;   /* biblioteca: 0 capas, 1 lista; 0 todos, 1 VR2, 2 VR1 */
-    controller_offset_t ctl;   /* how the controllers sit in the hands, in the open game (game_offsets.h) */
 } ajustes_t;
 extern ajustes_t g_aj;
 extern _Atomic int g_menu_aberto;
-extern _Atomic int g_ctl_live;   /* the controller panel is open over a game: the game keeps seeing the real controllers */
 void ajustes_ler(const char *pasta);
 void ajustes_gravar(void);
 float ajuste_nitidez(void);

@@ -40,7 +40,6 @@ int  cab_pose(uint64_t t_us, fan_pose *o);             /* para fan_set_cabeca; 0
 int  cab_avisar_centro(void);                          /* 1 = a pessoa centralizou no Quest e o jogo ainda nao soube (uma vez por pedido) */
 uint32_t cab_centre_count(void);                       /* how many times the centre moved: the space of cab_pose changed */
 void cab_centrar(void);                                /* onde a pessoa esta agora vira o centro do jogo */
-int  cab_game_centre(uint64_t now_us, uint32_t *since_ms); /* the game asks to centre: 1 = done, 0 = it asks without end; since_ms: from its last request */
 void cab_volta(float pos[3], float quat[4]);           /* do espaco do jogo para o do Quest */
 void cab_ler(cab_estado *o);
 int  cab_controle(const uint8_t *b, size_t n, uint64_t agora_us);   /* 1 = aceito */

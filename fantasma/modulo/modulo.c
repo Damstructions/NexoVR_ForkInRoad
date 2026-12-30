@@ -245,17 +245,16 @@ static int h_sceHmd2GazeGetResult(const uint32_t *p, uint8_t *o)
 }
 static int h_sceHmd2InternalGazeStart(void) { olhar_disse(2, "sceHmd2InternalGazeStart", 0, 0); return 0; }
 static int h_sceHmd2InternalGazeStop(void) { olhar_disse(3, "sceHmd2InternalGazeStop", 0, 0); return 0; }
-/* O jogo pede para centralizar (aparelho): ver cab_game_centre. The log gives the time since the request before it; under 1000 ms
- * is one that is dropped without FIX_EVERY_CENTRE. */
+/* O jogo pede para centralizar (aparelho). Se pedisse sem parar, a cabeca ficaria presa: so o primeiro. */
 static int h_centralizar(int aparelho)
 {
-    static int ditos;
-    uint32_t ms = 0;
-    const int ignora = (fan_ao_vivo & 4) != 0;
-    const int feito = !ignora && cab_game_centre(r_sceKernelGetProcessTime(), &ms);
-    if (__atomic_fetch_add(&ditos, 1, __ATOMIC_RELAXED) < 1000)
-        fan_host_log("modulo: o jogo pediu para centralizar (0x%x)%s, %u ms depois do pedido anterior", (unsigned)aparelho,
-                     ignora ? ": ignorado (chave 4)" : feito ? "" : ": ignorado (pede sem parar)", ms);
+    static uint64_t antes;
+    const uint64_t agora = r_sceKernelGetProcessTime();
+    if (agora - __atomic_exchange_n(&antes, agora, __ATOMIC_RELAXED) > 1000000) {
+        fan_host_log("modulo: o jogo pediu para centralizar (0x%x)%s", (unsigned)aparelho, fan_ao_vivo & 4 ? ": ignorado (chave 4)" : "");
+        if (!(fan_ao_vivo & 4))
+            cab_centrar();
+    }
     return 0;
 }
 /* O estado do jogo para o sistema. Sem um PS VR2 na porta dele, o PS5 pode dizer que o jogo esta em segundo plano
@@ -396,7 +395,7 @@ static int h_spb(uint32_t imagem, uint64_t quadro, const void *param, const void
     if (param)
         memcpy(&p, param, sizeof p);
     ci_quadro q;
-    if (__atomic_load_n(&s_jogo_registrou, __ATOMIC_RELAXED) || !p.c || p.n < 1 || imagem >= 16 || !ci_traduzir(p.c, p.n, &q, fan_fixes & FIX_FLAT_SCENES))
+    if (__atomic_load_n(&s_jogo_registrou, __ATOMIC_RELAXED) || !p.c || p.n < 1 || imagem >= 16 || !ci_traduzir(p.c, p.n, &q))
         return fan_sceHmd2ReprojectionSetParam(imagem, quadro, param, rastro);
     static int antes = -1, ditos;
     const int agora = p.c[0] | p.n << 8 | (p.n > 1 ? p.c[CI_PASSO] << 16 : 0);
@@ -417,8 +416,6 @@ static int h_spb(uint32_t imagem, uint64_t quadro, const void *param, const void
             fan_pose_at(0, &c);
             memcpy(q.cam[j] + 0x68, c.pos, 12);
             memcpy(q.cam[j] + 0x74, c.quat, 16);
-            if (fan_fixes & FIX_FLAT_SCENES)
-                q.cam[j][0x9c] = 0;      /* ja tem a pose: o SetParam nao a troca de novo */
         }
     const struct { const void *c; uint32_t n; } d = {q.reg, (uint32_t)q.n};
     void *b[4] = {(void *)&d, NULL, NULL, NULL};
@@ -1019,11 +1016,6 @@ static int h_sceVrTracker2GetResult(const void *p, void *r)
     const int rc = fan_sceVrTracker2GetResult(p, r);
     uint32_t ap = 0;
     if (p) memcpy(&ap, (const uint8_t *)p + 4, 4);
-#ifdef FAN_READER
-    extern void fan_reader(const char *what, const void *back);
-    if (nosso((int)ap))
-        fan_reader("hands", __builtin_return_address(0));
-#endif
     if (ap == 0xe020000)             /* so a cabeca vai para o rastro: as maos triplicariam as linhas */
         rastro_sai(R_POSE, ap, 0, rc);
     else
@@ -1697,8 +1689,7 @@ __asm__(".text\n.hidden mod_retomar\n.globl mod_retomar\nmod_retomar:\n"
 /* Na linha principal do jogo, antes da primeira instrucao dele. */
 static void iniciar(void)
 {
-    fan_fixes = fan_cabecalho.fixes;
-    fan_host_log("modulo: dentro do jogo, fixes 0x%x", fan_fixes);
+    fan_host_log("modulo: dentro do jogo");
     vigiar_queda();
     if (fan_cabecalho.opcoes & MOD_OP_MEMORIA_ANTES)
         esp_reservar();
