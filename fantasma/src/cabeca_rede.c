@@ -46,6 +46,7 @@ void cab_quadro(const fan_quadro *q)
     memcpy(m + 16, pos, 12);
     memcpy(m + 28, quat, 16);
     memcpy(m + 44, q->tan[0], 16);
+    m[62] = (uint8_t)fan_vibration_hz(m + 60);
     pthread_mutex_lock(&s_envio);
     if (s_fd >= 0)
         send(s_fd, m, sizeof m, MSG_NOSIGNAL | MSG_DONTWAIT);

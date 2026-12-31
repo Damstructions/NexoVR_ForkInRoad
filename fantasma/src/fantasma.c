@@ -114,6 +114,10 @@ void fan_pose_at(uint64_t t, fan_pose *o)
 /* -- os controles ----------------------------------------------------------- */
 static int (*s_controles)(int, uint64_t, fan_controle *);
 static uint8_t s_vibra[2], s_vibra_pico[2];
+#define VIBRATION_LIVE_US 100000u    /* the game stopped giving it (a pause, a closed port): the hand stops too */
+static int s_vib_detail;             /* the four below are only for fan_vibration; under s_lock, like the two above */
+static uint64_t s_vib_us[2];
+static uint32_t s_vib_hz[2], s_vib_hz_top[2], s_vib_hz_read[2];
 void fan_set_controles(int (*fonte)(int, uint64_t, fan_controle *)) { s_controles = fonte; }
 
 void fan_controle_at(int lado, uint64_t t, fan_controle *o)
@@ -128,10 +132,40 @@ void fan_controle_at(int lado, uint64_t t, fan_controle *o)
 uint8_t fan_vibracao(int lado)
 {
     pthread_mutex_lock(&s_lock);
+    if (s_vib_detail && s_vibra[lado & 1] && fan_host_now_us() - s_vib_us[lado & 1] > VIBRATION_LIVE_US)
+        s_vibra[lado & 1] = 0;
+    s_vib_hz_read[lado & 1] = s_vib_hz_top[lado & 1];
+    s_vib_hz_top[lado & 1] = s_vib_hz[lado & 1];
     const uint8_t v = s_vibra_pico[lado & 1];
     s_vibra_pico[lado & 1] = s_vibra[lado & 1];
     pthread_mutex_unlock(&s_lock);
     return v;
+}
+
+/* The frequency that goes with a strength is the one of the strongest moment since the last read. */
+void fan_vibration(int side, uint8_t force, uint32_t hz)
+{
+    side &= 1;
+    const uint64_t now = fan_host_now_us();
+    pthread_mutex_lock(&s_lock);
+    s_vib_detail = 1;
+    s_vib_us[side] = now;
+    s_vibra[side] = force;
+    s_vib_hz[side] = hz;
+    if (force >= s_vibra_pico[side]) {
+        s_vibra_pico[side] = force;
+        s_vib_hz_top[side] = hz;
+    }
+    pthread_mutex_unlock(&s_lock);
+}
+int fan_vibration_hz(uint8_t quarter[2])
+{
+    pthread_mutex_lock(&s_lock);
+    const int detail = s_vib_detail;
+    for (int i = 0; i < 2; i++)
+        quarter[i] = (uint8_t)(s_vib_hz_read[i] > 1020 ? 255 : (s_vib_hz_read[i] + 2) / 4);
+    pthread_mutex_unlock(&s_lock);
+    return detail;
 }
 
 void fan_get_stats(fan_stats *out)
@@ -478,10 +512,9 @@ static int sem_pose(const uint8_t *camada)
     return camada[0x9c] || !(m > 0.5f && m < 1.5f);
 }
 
-/* Poe um painel plano (0x11) no quadro: no lugar da camada de cima, ou por cima dela (aviso). 1 = posto. */
-static int por_painel(fan_quadro *q, const uint8_t *painel, int aviso)
+/* Onde um painel plano (0x11) fica em cada olho, e o pedaco da textura. Devolve a transparencia (1..3); 0 = nao serve. */
+static uint8_t medir_painel(const uint8_t *painel, float ta[2][4], float re[2][4])
 {
-    float (*ta)[4] = aviso ? q->tan3 : q->tan2, (*re)[4] = aviso ? q->recorte3 : q->recorte2;
     uint32_t u[12];                      /* 1 numero, 2..3 textura, 8..11 recorte */
     float f[9];                          /* largura, altura, x, y, z, giro x y z w */
     memcpy(u, painel, sizeof u);
@@ -509,12 +542,60 @@ static int por_painel(fan_quadro *q, const uint8_t *painel, int aviso)
         re[e][3] = (float)u[9] / (float)u[3];
     }
     /* +0x30, do proprio jogo: 1 = cor ja multiplicada pelo alfa, 0 = cor inteira, 2 = sem transparencia */
-    const uint8_t alfa = painel[0x30] == 1 ? 1 : painel[0x30] == 0 ? 2 : 3;
+    return painel[0x30] == 1 ? 1 : painel[0x30] == 0 ? 2 : 3;
+}
+
+/* Poe um painel plano no quadro: no lugar da camada de cima, ou por cima dela (aviso). 1 = posto. */
+static int por_painel(fan_quadro *q, const uint8_t *painel, int aviso)
+{
+    const uint8_t alfa = aviso ? medir_painel(painel, q->tan3, q->recorte3) : medir_painel(painel, q->tan2, q->recorte2);
+    if (!alfa)
+        return 0;
     if (aviso)
-        q->num_aviso = (uint8_t)u[1], q->aviso = alfa;
+        q->num_aviso = painel[0x04], q->aviso = alfa;
     else
-        q->num_cima = (uint8_t)u[1], q->painel = alfa;
+        q->num_cima = painel[0x04], q->painel = alfa;
     return 1;
+}
+
+/* FIX_ALL_LAYERS. Resident Evil 4 sends five layers in every picture of the game: the world, three panels and one more eye pair
+ * on top, stuck to the face. The way above draws one panel only, over everything. Here each panel keeps its place in the
+ * game's order: those before the layer on top (or all, without one) go under it, the last one after it goes over it. */
+static void every_panel(fan_quadro *q, const uint8_t *layers, int n, const uint8_t *top)
+{
+    static uint8_t seen[8][0x58];
+    static int told[8];
+    for (int i = 0; i < n && i < 8; i++) {
+        const uint8_t *c = layers + i * 0x148;
+        if (c[0] != 0x11)
+            continue;
+        if (memcmp(seen[i], c, sizeof seen[i]) && told[i] < 12) {      /* for the log: where each panel is, when it changes */
+            uint32_t w[28];
+            float f[9];
+            told[i]++;
+            memcpy(seen[i], c, sizeof seen[i]);
+            memcpy(w, c, sizeof w);
+            memcpy(f, c + 0x34, sizeof f);
+            fan_host_log("layers: frame %llu, panel %d is number %u, %ux%u of %ux%u at %u,%u, mode %u, %.2f x %.2f m at %.2f %.2f %.2f, "
+                         "turn %.3f %.3f %.3f %.3f, after it %08x %08x %08x %08x %08x %08x", (unsigned long long)q->quadro, i, w[1], w[8], w[9],
+                         w[2], w[3], w[10], w[11], c[0x30], (double)f[0], (double)f[1], (double)f[2], (double)f[3], (double)f[4],
+                         (double)f[5], (double)f[6], (double)f[7], (double)f[8], w[22], w[23], w[24], w[25], w[26], w[27]);
+        }
+        if (top && c > top) {
+            por_painel(q, c, 1);
+        } else if (q->npanels < FAN_MAX_PANELS) {
+            fan_panel *p = &q->panels[q->npanels];
+            p->num = c[0x04];
+            p->alpha = medir_painel(c, p->tan, p->crop);
+            q->npanels += p->alpha != 0;
+        }
+    }
+    static int before = -1, changes;
+    const int now = n << 16 | q->npanels << 8 | (top ? top[0x04] : 0xff);
+    if (now != before && changes++ < 30)
+        fan_host_log("layers: frame %llu, %d sent; drawn: the world, %u panels, %s", (unsigned long long)q->quadro, n, q->npanels,
+                     top ? "the layer on top" : "nothing on top");
+    before = now;
 }
 
 uint32_t fan_params, fan_param_multi;   /* SetParam feitos; o numero do ultimo com mais de uma camada (0 = nenhum) */
@@ -754,7 +835,11 @@ int fan_sceHmd2ReprojectionSetParam(uint32_t buffer, uint64_t frame, const void 
                 if (!primeiro)
                     primeiro = painel;
             }
-        q->painel = q->aviso = 0;
+        q->painel = q->aviso = q->npanels = 0;
+        if (fan_fixes & FIX_ALL_LAYERS && !q->sem_mundo) {
+            every_panel(q, todas, camadas, cima);
+            painel = NULL;
+        }
         /* com camada de cima (o HITMAN manda as tres), o painel vai por cima dela: aviso, tan3 e recorte3. Dois paineis
          * sem camada de cima (um filme e a legenda dele): o primeiro toma o lugar dela e o ultimo vai por cima */
         if (scenes && painel && !cima && primeiro != painel && por_painel(q, primeiro, 0))
@@ -762,7 +847,7 @@ int fan_sceHmd2ReprojectionSetParam(uint32_t buffer, uint64_t frame, const void 
         else if (painel)
             por_painel(q, painel, cima != NULL);
     } else if (ok && camada && camadas > 0)
-        s.param[frame % FRAME_SLOTS].painel = s.param[frame % FRAME_SLOTS].aviso = 0;
+        s.param[frame % FRAME_SLOTS].painel = s.param[frame % FRAME_SLOTS].aviso = s.param[frame % FRAME_SLOTS].npanels = 0;
     pthread_mutex_unlock(&s_lock);
     return ok ? 0 : refuse("SetParam: quadro que nao foi comecado");
 }
@@ -1009,8 +1094,17 @@ int fan_sceVrTracker2GetResult(const void *param, void *result)
         /* 0x54 = 3 on a tracked controller: Othervisor's tracker answers so. Two bits beside two speeds, so most likely "the speed
          * is good" and "the turning speed is good"; at 0, a game that asks first would see a hand that never moves fast. */
         const uint32_t speeds = c.conectado && c.rastreado ? 3 : 0;
-        if (whole)
+        if (whole) {
             memcpy(r + 0x54, &speeds, 4);
+            /* Where a game reads how the hand moves: speed at 0x24, acceleration at 0x30, turning speed at 0x3c, turning acceleration
+             * at 0x48 (left at 0: no game seen reading it). Resident Evil 4 copies the first three into its own controller state and
+             * never looks at 0x80 and 0x90, so a pump, a stab or a throw had a speed of 0. The order is that of PS VR's own result
+             * (vr1/ghost/ps4/agent/psvr1.h, struct vrt_result), whose fields before these are the same as here. The console leaves
+             * 0x80 and 0x90 at 0 for a Sense (vr1/ghost/ps4/agent/vr.c); ours stay, for games that already work with them. */
+            memcpy(r + 0x24, c.lin_vel, 12);
+            memcpy(r + 0x30, c.lin_acc, 12);
+            memcpy(r + 0x3c, c.ang_vel, 12);
+        }
         if (whole && size == 0x30) {
             memcpy(r + 0xa0, r + 0x10, 8);
             memcpy(r + 0xa8, r + 0x10, 8);

@@ -52,7 +52,8 @@ int cab_pose(uint64_t t, fan_pose *p) { (void)t; (void)p; return 0; }
 int cab_controle_at(int l, uint64_t t, fan_controle *c) { (void)l; (void)t; (void)c; return 0; }
 int cab_rede_iniciar_ip(uint32_t ip) { (void)ip; return 0; }
 void ritmo_quadro(int64_t a) { (void)a; }
-void cab_ver_visao(cab_visao *v) { memset(v, 0, sizeof *v); }
+static cab_visao s_visao;
+void cab_ver_visao(cab_visao *v) { *v = s_visao; }
 
 static int dentro(const void *p, size_t n) { return (uint8_t *)p >= s_jogo && (uint8_t *)p + n <= s_jogo + OF_ESPELHO; }
 static uint64_t s_f = 1;

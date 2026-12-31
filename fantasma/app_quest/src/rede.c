@@ -112,6 +112,9 @@ static void anotar_quadro(const uint8_t *d)   /* anotarQuadro da pagina */
     memcpy(g_ps5.giros + 4 * i, f + 3, 16);
     g_ps5.vibra[0] = d[12];
     g_ps5.vibra[1] = d[13];
+    g_ps5.vibra_hz4[0] = d[60];
+    g_ps5.vibra_hz4[1] = d[61];
+    g_ps5.vibra_detail = d[62] == 1;
     g_ps5.fanq_n++;
     if (f[7] > 0.1f) {
         memcpy(g_ps5.tans, f + 7, 16);

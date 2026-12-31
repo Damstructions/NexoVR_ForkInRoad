@@ -117,6 +117,17 @@ int main(int argc, char **argv)
         fan_qrot(q, tras, v); CHECK(fabsf(asinf(v[1]) * 57.29578f + 32.0f) < 0.1f);  /* 32 graus abaixo da mira */
         CHECK(fan_scePadVrControllerSetVibration(dir, 200) == 0 && fan_scePadVrControllerSetVibration(dir, 0) == 0);
         CHECK(fan_vibracao(1) == 200 && fan_vibracao(1) == 0 && fan_vibracao(0) == 0);   /* o toque curto nao se perde */
+        {   /* the detailed vibration: the frequency of the strongest moment, and a game that goes quiet stops the hand */
+            uint8_t q4[2];
+            CHECK(fan_vibration_hz(q4) == 0);
+            fan_vibration(1, 90, 80); fan_vibration(1, 200, 160); fan_vibration(1, 50, 320);
+            CHECK(fan_vibracao(1) == 200 && fan_vibracao(0) == 0 && fan_vibration_hz(q4) == 1 && q4[1] == 40 && q4[0] == 0);
+            CHECK(fan_vibracao(1) == 50 && fan_vibration_hz(q4) == 1 && q4[1] == 80);
+            now += 120000;
+            fan_vibracao(1);
+            CHECK(fan_vibracao(1) == 0);
+            now -= 120000;
+        }
         {   /* the longer request: nothing left over from the game's memory, and nothing written past the answer */
             uint8_t g3[0x30] = {0x30}, r3[0x1a8 + 8];
             const uint64_t tag = 0x1122334455667788ull; const uint32_t speeds = 3;
@@ -126,9 +137,13 @@ int main(int argc, char **argv)
             CHECK(!memcmp(r3 + 0xa0, &depois, 8) && !memcmp(r3 + 0xa8, &depois, 8) && r3[0x1a8] == 0xee);
             for (int i = 0xb0; i < 0x1a8; i++) CHECK(r3[i] == 0);
             CHECK(!memcmp(r3 + 0x58, &tag, 8) && !memcmp(r3 + 0x54, &speeds, 4) && !memcmp(res + 0x54, &speeds, 4));
+            /* the hand's speed and turning speed also where Resident Evil 4 reads them */
+            CHECK(!memcmp(r3 + 0x24, r3 + 0x80, 12) && !memcmp(r3 + 0x3c, r3 + 0x90, 12) && !memcmp(res + 0x24, res + 0x80, 12));
+            { float v[3]; memcpy(v, r3 + 0x24, 12); CHECK(fabsf(v[0]) + fabsf(v[1]) + fabsf(v[2]) > 0.01f); }
             fan_fixes = 0;
             memset(r3, 0xee, sizeof r3);
             CHECK(fan_sceVrTracker2GetResult(g3, r3) == 0 && !memcmp(r3 + 0x60, res + 0x60, 0x40) && r3[0x54] == 0 && r3[0x9f] == 0);
+            for (int i = 0x24; i < 0x54; i++) CHECK(r3[i] == 0);
             for (int i = 0xa0; i < 0x1a8; i++) CHECK(r3[i] == 0xee);
             fan_fixes = game_fixes("PPSA07411");
         }

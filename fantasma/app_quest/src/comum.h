@@ -47,7 +47,7 @@ typedef struct {
     envio_t envios[256];         /* pose mandada, por seq & 255 */
     float tans[4];
     int formato;
-    uint8_t vibra[2];
+    uint8_t vibra[2], vibra_hz4[2], vibra_detail;   /* hz4: frequency / 4; detail: see FANQ in ../../src/cabeca.h */
     uint32_t fanq_n;             /* conta os FANQ, para a vibracao saber que chegou um novo */
     float rtts[90]; int n_rtts, i_rtts;
     double eco_ms;               /* ultimo eco valido do PS5 */

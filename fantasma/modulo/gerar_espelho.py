@@ -49,7 +49,7 @@ def secoes(o):
     nomes = o[s[strx][4]:]
     return {nomes[x[0]:nomes.index(b'\0', x[0])].decode(): o[x[4]:x[4] + x[5]] for x in s if x[1] != 8}
 
-base = (AQUI / 'espelho.ll').read_text(encoding='utf8')
+base = (AQUI / 'espelho.ll').read_text(encoding='utf8') + (AQUI / 'paineis.ll').read_text(encoding='utf8')
 # O tamanho da imagem do streaming nao fica mais no programa: espelho.c poe na tabela a cada quadro
 # (palavras 98..105), porque ele muda com o ritmo do jogo. Aqui so confere as regras dos tamanhos.
 # A pagina do Quest corta por proporcao: faixa = 5% da altura, casas = 1/36 da largura, cada olho =
@@ -65,7 +65,8 @@ for _n in ('STREAM', 'STREAM60'):
     print(f'espelho do streaming ({_n}): {LARG}x{ALT}, faixa {FAIXA}, olho {LARG // 2}x{ALT - FAIXA}')
 decl2 = 'declare float @curva(i32, i32, float, ptr addrspace(4))\n'
 decl = 'declare <4 x float> @amostra(i32, float, float, ptr addrspace(4))\n'
-assert base.count(decl) == 1 and base.count(decl2) == 1
+decl3 = 'declare <4 x float> @amostra_painel(i32, float, float, ptr addrspace(4))\n'
+assert base.count(decl) == 1 and base.count(decl2) == 1 and base.count(decl3) == 1
 
 ramos = ''.join(f'''
 r{k}:
@@ -219,6 +220,17 @@ define internal i32 @oito(float %v) alwaysinline {
 declare float @llvm.minnum.f32(float, float)
 attributes #0 = { "target-cpu"="gfx1013" "target-features"="+wavefrontsize32,-wavefrontsize64" }
 !0 = !{}
+''').replace(decl3, '''
+define <4 x float> @amostra_painel(i32 %i, float %u, float %v, ptr addrspace(4) %t) alwaysinline {
+  %ps = getelementptr i32, ptr addrspace(4) %t, i32 24
+  %s = load <4 x i32>, ptr addrspace(4) %ps, align 16, !invariant.load !0
+  %i32w = mul i32 %i, 32
+  %ib = add i32 %i32w, 256
+  %pp = getelementptr i32, ptr addrspace(4) %t, i32 %ib
+  %tp = load <8 x i32>, ptr addrspace(4) %pp, align 16, !invariant.load !0
+  %cp = call <4 x float> @llvm.amdgcn.image.sample.lz.2d.v4f32.f32(i32 15, float %u, float %v, <8 x i32> %tp, <4 x i32> %s, i1 false, i32 0, i32 0)
+  ret <4 x float> %cp
+}
 ''').replace('alwaysinline {', 'alwaysinline "target-cpu"="gfx1013" "target-features"="+wavefrontsize32,-wavefrontsize64" {')
 for _k, _v in {'@LARG@': '%q98', '@ALT@': '%q99', '@MEIA_LARG@': '%q103', '@TAM_Y@': '%q104',
                '@TAM_YU@': '%q105'}.items():

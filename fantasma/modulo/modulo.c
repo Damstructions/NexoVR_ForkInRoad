@@ -5,6 +5,7 @@
  * bibliotecas da Sony nem do codigo do jogo muda. Quem procura funcoes pelo nome
  * (sceKernelDlsym) tambem passa por aqui. */
 #include "modulo.h"
+#include "../src/pad_haptics.h"
 #include "avisos.h"
 #include "abertura.h"
 #include "com_imagem.h"
@@ -592,6 +593,7 @@ struct ao2_atributo { uint32_t id; int32_t reservado; const void *valor; uint64_
 static struct { uint64_t porto; int lado, s16, listado; uint32_t vezes, bufs; float pico, fase[4]; } s_ao[AO_PORTOS];
 static int s_ao_n, s_ao_vib;
 static pthread_mutex_t s_ao_trava = PTHREAD_MUTEX_INITIALIZER;
+static ph_state s_ph;                /* the vibration ports, by what the game asked when it opened them; under s_ao_trava */
 
 /* O porto de vibracao leva as duas maos juntas, amostras intercaladas (esquerda, direita, ...). fase[k] =
  * o pico das amostras de posicao k (mod 4): o log mostra quantos canais ha; a forca usa par/impar. */
@@ -704,6 +706,10 @@ static int h_sceAudioOut2PortSetAttributes(uint64_t porto, const void *atr, uint
         }
         static uint64_t antes;
         const uint64_t agora = r_sceKernelGetProcessTime();
+        ph_level hand[2];
+        ph_port *const ph = buf ? ph_find(&s_ph, porto) : NULL;
+        if (ph)
+            ph_play(&s_ph, ph, buf, agora, hand);
         if (agora - antes > 5000000) {
             antes = agora;
             for (int k = 0; k < s_ao_n; k++) {
@@ -715,7 +721,9 @@ static int h_sceAudioOut2PortSetAttributes(uint64_t porto, const void *atr, uint
             }
         }
         r_pthread_mutex_unlock(&s_ao_trava);
-        if (lado >= 0 && buf && !ruim) {   /* par = esquerda, impar = direita */
+        for (int h = 0; ph && h < 2; h++)
+            fan_vibration(h, (uint8_t)(hand[h].amp * 255.0f + 0.5f), hand[h].hz);
+        if (!ph && lado >= 0 && buf && !ruim) {   /* par = esquerda, impar = direita */
             for (int m2 = 0; m2 < 2; m2++) {
                 const float p2 = fase[m2] > fase[m2 + 2] ? fase[m2] : fase[m2 + 2], f = p2 * 255.0f;
                 fan_scePadVrControllerSetVibration(FAN_PAD_HANDLE + m2, (uint8_t)(f > 255.0f ? 255.0f : f));
@@ -724,9 +732,30 @@ static int h_sceAudioOut2PortSetAttributes(uint64_t porto, const void *atr, uint
     }
     return r_sceAudioOut2PortSetAttributes(porto, atr, n64);
 }
+static int h_sceAudioOut2ContextCreate(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f)
+{
+    const int rc = r_sceAudioOut2ContextCreate(a, b, c, d, e, f);    /* parameter, memory, its size, the answer */
+    if (fan_fixes & FIX_PAD_HAPTICS && rc >= 0 && a > 0x10000 && d) {
+        r_pthread_mutex_lock(&s_ao_trava);
+        const uint32_t bloco = ph_context(&s_ph, *(const uint64_t *)d, (const uint32_t *)a);
+        r_pthread_mutex_unlock(&s_ao_trava);
+        fan_host_log("haptics: context 0x%llx, %u samples a block (asked %u)", (unsigned long long)*(const uint64_t *)d, bloco, ((const uint32_t *)a)[4]);
+    }
+    return rc;
+}
 static int h_sceAudioOut2PortCreate(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f)
 {
     const int rc = r_sceAudioOut2PortCreate(a, b, c, d, e, f);
+    if (rc >= 0 && c) {
+        const uint64_t porto = *(const uint64_t *)c;
+        r_pthread_mutex_lock(&s_ao_trava);
+        const int vib = fan_fixes & FIX_PAD_HAPTICS && b > 0x10000 && b < 0x800000000000ull ? ph_open(&s_ph, a, porto, (const uint32_t *)b) : 0;
+        const uint32_t bloco = ph_block(&s_ph, a);
+        r_pthread_mutex_unlock(&s_ao_trava);
+        if (vib)
+            fan_host_log("haptics: port 0x%llx vibrates the controllers, format 0x%x, flags 0x%x, %u samples a block", (unsigned long long)porto,
+                         ((const uint32_t *)b)[1], ((const uint32_t *)b)[3], bloco);
+    }
     static int ditos;
     if (ditos++ < 16)
     {
@@ -1624,7 +1653,7 @@ static const struct { const char *nid, *nome; void *f; void **real; } k_trocas[]
     H(scePadSetAngularVelocityDeadbandState), H(scePadResetOrientation), H(scePadVrControllerRead), F(scePadVrControllerReadCombinedState),
     F(scePadVrControllerGetDeviceInformation), H(scePadVrControllerGetTriggerEffectState),
     H(scePadOpen), H(scePadGetHandle), H(scePadClose), F(scePadVrControllerReadState),
-    H(sceAudioOutOpen), H(sceAudioOut2PortCreate), H(sceAudioOut2PortSetAttributes),
+    H(sceAudioOutOpen), H(sceAudioOut2ContextCreate), H(sceAudioOut2PortCreate), H(sceAudioOut2PortSetAttributes),
     F(scePadVrControllerSetVibrationMode), F(scePadVrControllerSetVibration), HV(scePadVrControllerSetTriggerEffect),
     HV(scePadVrControllerSetTriggerEffects), HV(scePadVrControllerGetTriggerEffectStates),
     H(sceVideoOutOpen), H(sceVideoOutClose), H(sceVideoOutRegisterBuffers2), H(sceVideoOutUnregisterBuffers),

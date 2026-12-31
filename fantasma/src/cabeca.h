@@ -53,7 +53,9 @@ uint32_t cab_seq(void);                                /* o pacote da ultima pos
 uint32_t cab_seq_do_quadro(const float quat_jogo[4]);
 void cab_conferir_camada(uint64_t previsto, const float quat_jogo[4], const float pos_jogo[3]);
 /* Conta a ponte de onde o quadro foi desenhado. 64 bytes: "FANQ", quadro u32,
- * seq u32, vibracao esquerda u8 e direita u8, formato u8, inteira u8 (modo hardware: 1 = um quadro por imagem da TV), posicao f32x3, giro f32x4, tangentes do olho esquerdo f32x4, 0.
+ * seq u32, vibracao esquerda u8 e direita u8, formato u8, inteira u8 (modo hardware: 1 = um quadro por imagem da TV), posicao f32x3, giro f32x4, tangentes do olho esquerdo f32x4,
+ * frequency of the vibration / 4, left u8 and right u8 (0 = not known), detail u8 (1 = strength and frequency follow the game's
+ * own vibration: play each as it comes; 0 = an older program or another game), 0.
  * Formato 0: cada olho em 960x960 na TV, por igual. 1 + 100k: 960x1020, e a distancia ao centro
  * de cada lado, de 0 a 1, esta gravada em d(1+k)/(1+kd). */
 void cab_quadro(const fan_quadro *q);

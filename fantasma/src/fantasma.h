@@ -67,6 +67,11 @@ void fan_pose_at(uint64_t time_us, fan_pose *out);     /* a cabeca simulada; 0 =
 void fan_get_stats(fan_stats *out);
 /* O que o app disse do ultimo quadro que enviou (ReprojectionSetParam): de onde
  * a imagem foi desenhada. E o que quem mostra precisa para acertar o giro. */
+#define FAN_MAX_PANELS 4
+typedef struct {
+    uint8_t num, alpha;              /* which registered layer; transparency as fan_quadro.painel */
+    float tan[2][4], crop[2][4];     /* where it sits in each eye, and the piece of the texture */
+} fan_panel;
 typedef struct {
     uint64_t quadro;                 /* o numero do BeginFrame */
     int64_t arg;                     /* o numero que o jogo deu a esta troca (SetParam e flip): livre, nem sempre o do quadro */
@@ -87,6 +92,8 @@ typedef struct {
     uint8_t painel;                  /* 1 = a camada de cima e um painel plano (camada 0x11): uma textura so, sem curvas */
     uint8_t aviso, num_aviso;        /* painel plano (camada 0x11) por cima da camada de cima: 0 = nao ha; senao como painel */
     float tan3[2][4], recorte3[2][4]; /* onde ele fica em cada olho e o pedaco da textura (o "carregando" do HITMAN) */
+    uint8_t npanels;                 /* FIX_ALL_LAYERS: the panels between the world and the layer on top, back to front */
+    fan_panel panels[FAN_MAX_PANELS];
     uint32_t t_plana[8];             /* a textura da tela plana, a mesma para os dois olhos */
     uint64_t previsto;               /* o instante que demos a este quadro (BeginFrame): acha a pose que entregamos */
 } fan_quadro;
@@ -111,6 +118,8 @@ enum {
 #define FAN_SENSE_GRAUS  32.0f
 void fan_set_controles(int (*fonte)(int lado, uint64_t time_us, fan_controle *out));
 void fan_controle_at(int lado, uint64_t time_us, fan_controle *out);   /* sem fonte: desligado */
+void fan_vibration(int side, uint8_t force, uint32_t hz);   /* FIX_PAD_HAPTICS: from the vibration the game plays as a sound */
+int fan_vibration_hz(uint8_t quarter[2]);   /* 1 = this game gives it: each hand's frequency / 4 (0 = not known), of the last fan_vibracao */
 uint8_t fan_vibracao(int lado);      /* a maior forca pedida desde a ultima leitura; 0 = parado */
 void fan_qmul(const float a[4], const float b[4], float o[4]);
 void fan_qrot(const float q[4], const float v[3], float o[3]);

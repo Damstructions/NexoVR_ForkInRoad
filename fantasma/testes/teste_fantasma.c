@@ -215,6 +215,38 @@ int main(void)
         memcpy(c[0] + 0x74, g, 16);
         QUADRO(1, 3);
         CHECK(!u.sem_mundo && !u.plana && !u.painel && !u.aviso);
+        {   /* Resident Evil 4 in play: world, three panels, an eye pair on top */
+            static uint8_t c5[5][0x148], kept[sizeof c];
+            memcpy(kept, c, sizeof c);
+            for (int i = 0; i < 5; i++) {
+                const uint32_t rec[4] = {1920, 1080, 0, 0};
+                const float lugar[9] = {8, 4.5f, 0, 0, -1.2f, 0, 0, 0, 1};
+                c5[i][0] = i % 4 ? 0x11 : 0x10, c5[i][4] = (uint8_t)i;
+                if (i % 4)
+                    c5[i][0x30] = 1, memcpy(c5[i] + 8, tam, 8), memcpy(c5[i] + 0x20, rec, 16), memcpy(c5[i] + 0x34, lugar, 36);
+                else
+                    memcpy(c5[i] + 0x74, g, 16), memcpy(c5[i] + 0x48, &tg, 4);
+            }
+            memcpy(c, c5, sizeof c);
+            QUADRO(3, 3);                /* no layer on top: every panel is under nothing */
+            CHECK(u.npanels == 2 && u.panels[1].num == 2 && u.num_cima == 0xff && !u.painel && !u.aviso);
+#define c c5
+            QUADRO(5, 3);
+            CHECK(u.num_mundo == 0 && u.num_cima == 4 && !u.painel && !u.aviso && u.npanels == 3 && u.tan2[0][0] == 1.25f);
+            CHECK(u.panels[0].num == 1 && u.panels[2].num == 3 && u.panels[2].alpha == 1 && u.panels[2].crop[1][2] == 1);
+            memcpy(c5[1], c5[4], 0x148), memset(c5[4], 0, 0x148);      /* the eye pair before two panels: the last goes over it */
+            QUADRO(5, 3);
+            CHECK(u.num_cima == 4 && u.npanels == 0 && u.aviso == 1 && u.num_aviso == 3);
+            fan_fixes &= ~FIX_ALL_LAYERS;
+            QUADRO(5, 3);
+            CHECK(u.npanels == 0 && u.aviso == 1);
+            fan_fixes |= FIX_ALL_LAYERS;
+#undef c
+            c[0][0] = 0x12;              /* and a film after it takes nothing of them along */
+            QUADRO(1, 3);
+            CHECK(u.plana && !u.npanels && !u.aviso);
+            memcpy(c, kept, sizeof c);
+        }
         fan_fixes = 0;                   /* any other game: as before the fix */
         CHECK(fan_sceVideoOutRegisterBuffers2(vh, 0, 0, imgs, 3, NULL, 0, NULL) == 0);
         c[0][0x9c] = 1;
