@@ -1009,8 +1009,17 @@ int fan_sceVrTracker2GetResult(const void *param, void *result)
         /* 0x54 = 3 on a tracked controller: Othervisor's tracker answers so. Two bits beside two speeds, so most likely "the speed
          * is good" and "the turning speed is good"; at 0, a game that asks first would see a hand that never moves fast. */
         const uint32_t speeds = c.conectado && c.rastreado ? 3 : 0;
-        if (whole)
+        if (whole) {
             memcpy(r + 0x54, &speeds, 4);
+            /* Where a game reads how the hand moves: speed at 0x24, acceleration at 0x30, turning speed at 0x3c, turning acceleration
+             * at 0x48 (left at 0: no game seen reading it). Resident Evil 4 copies the first three into its own controller state and
+             * never looks at 0x80 and 0x90, so a pump, a stab or a throw had a speed of 0. The order is that of PS VR's own result
+             * (vr1/ghost/ps4/agent/psvr1.h, struct vrt_result), whose fields before these are the same as here. The console leaves
+             * 0x80 and 0x90 at 0 for a Sense (vr1/ghost/ps4/agent/vr.c); ours stay, for games that already work with them. */
+            memcpy(r + 0x24, c.lin_vel, 12);
+            memcpy(r + 0x30, c.lin_acc, 12);
+            memcpy(r + 0x3c, c.ang_vel, 12);
+        }
         if (whole && size == 0x30) {
             memcpy(r + 0xa0, r + 0x10, 8);
             memcpy(r + 0xa8, r + 0x10, 8);

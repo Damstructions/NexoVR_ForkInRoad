@@ -126,9 +126,13 @@ int main(int argc, char **argv)
             CHECK(!memcmp(r3 + 0xa0, &depois, 8) && !memcmp(r3 + 0xa8, &depois, 8) && r3[0x1a8] == 0xee);
             for (int i = 0xb0; i < 0x1a8; i++) CHECK(r3[i] == 0);
             CHECK(!memcmp(r3 + 0x58, &tag, 8) && !memcmp(r3 + 0x54, &speeds, 4) && !memcmp(res + 0x54, &speeds, 4));
+            /* the hand's speed and turning speed also where Resident Evil 4 reads them */
+            CHECK(!memcmp(r3 + 0x24, r3 + 0x80, 12) && !memcmp(r3 + 0x3c, r3 + 0x90, 12) && !memcmp(res + 0x24, res + 0x80, 12));
+            { float v[3]; memcpy(v, r3 + 0x24, 12); CHECK(fabsf(v[0]) + fabsf(v[1]) + fabsf(v[2]) > 0.01f); }
             fan_fixes = 0;
             memset(r3, 0xee, sizeof r3);
             CHECK(fan_sceVrTracker2GetResult(g3, r3) == 0 && !memcmp(r3 + 0x60, res + 0x60, 0x40) && r3[0x54] == 0 && r3[0x9f] == 0);
+            for (int i = 0x24; i < 0x54; i++) CHECK(r3[i] == 0);
             for (int i = 0xa0; i < 0x1a8; i++) CHECK(r3[i] == 0xee);
             fan_fixes = game_fixes("PPSA07411");
         }

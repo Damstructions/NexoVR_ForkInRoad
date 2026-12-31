@@ -10,7 +10,7 @@
 
 #define FIX_FLAT_SCENES  1u          /* pictures without a world layer (films, panels alone) are drawn, not dropped */
 #define FIX_EVERY_CENTRE 2u          /* every centre request of the game counts, and the head leaves the old centre at once */
-#define FIX_HAND_MOTION  4u          /* the hands' acceleration, and the whole answer of the controller tracking. Unproven */
+#define FIX_HAND_MOTION  4u          /* the hands' speed and acceleration where the game reads them (pump, stab, throw) */
 
 typedef struct { char title[10]; uint32_t fixes; } game_fixes_t;
 static const game_fixes_t k_game_fixes[] = {
