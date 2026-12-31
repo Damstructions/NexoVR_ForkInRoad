@@ -26,7 +26,7 @@ typedef struct {
     uint64_t port, context, seen_us;
     uint32_t channels, int16, flags;
     ph_wave wave[2];
-    ph_level now[2], top[2];                                              /* top: the strongest since the last line of the log */
+    ph_level now[2];
 } ph_port;
 typedef struct {
     ph_port p[PH_PORTS];
@@ -128,7 +128,6 @@ static inline void ph_play(ph_state *s, ph_port *p, const void *buf, uint64_t no
     p->seen_us = now_us;
     for (int h = 0; h < 2; h++) {
         p->now[h] = p->channels == 1 && h ? p->now[0] : ph_measure(&p->wave[h], buf, frames, p->channels, (uint32_t)h, (int)p->int16);
-        if (p->now[h].amp > p->top[h].amp) p->top[h] = p->now[h];
         out[h] = (ph_level){0};
         for (int i = 0; i < s->n; i++)
             if (now_us - s->p[i].seen_us < PH_LIVE_US && s->p[i].now[h].amp > out[h].amp)

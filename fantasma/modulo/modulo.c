@@ -5,7 +5,6 @@
  * bibliotecas da Sony nem do codigo do jogo muda. Quem procura funcoes pelo nome
  * (sceKernelDlsym) tambem passa por aqui. */
 #include "modulo.h"
-#include "../src/pad_speaker.h"
 #include "../src/pad_haptics.h"
 #include "avisos.h"
 #include "abertura.h"
@@ -594,8 +593,6 @@ struct ao2_atributo { uint32_t id; int32_t reservado; const void *valor; uint64_
 static struct { uint64_t porto; int lado, s16, listado; uint32_t vezes, bufs; float pico, fase[4]; } s_ao[AO_PORTOS];
 static int s_ao_n, s_ao_vib;
 static pthread_mutex_t s_ao_trava = PTHREAD_MUTEX_INITIALIZER;
-static ps_moved s_ps;                /* the controller-speaker ports that play in the main sound; under s_ao_trava */
-
 static ph_state s_ph;                /* the vibration ports, by what the game asked when it opened them; under s_ao_trava */
 
 /* O porto de vibracao leva as duas maos juntas, amostras intercaladas (esquerda, direita, ...). fase[k] =
@@ -715,13 +712,6 @@ static int h_sceAudioOut2PortSetAttributes(uint64_t porto, const void *atr, uint
             ph_play(&s_ph, ph, buf, agora, hand);
         if (agora - antes > 5000000) {
             antes = agora;
-            for (int k = 0; k < s_ph.n; k++) {
-                ph_level *const t = s_ph.p[k].top;
-                if (t[0].amp > 0 || t[1].amp > 0)
-                    fan_host_log("haptics: port 0x%llx, strongest left %.2f at %u Hz, right %.2f at %u Hz", (unsigned long long)s_ph.p[k].port,
-                                 (double)t[0].amp, t[0].hz, (double)t[1].amp, t[1].hz);
-                t[0] = t[1] = (ph_level){0};
-            }
             for (int k = 0; k < s_ao_n; k++) {
                 fan_host_log("som: porto 0x%llx lado %d: %u chamadas, %u com som, pico %.3f (posicoes %.3f %.3f %.3f %.3f)",
                              (unsigned long long)s_ao[k].porto, s_ao[k].lado, s_ao[k].vezes, s_ao[k].bufs, (double)s_ao[k].pico,
@@ -740,18 +730,6 @@ static int h_sceAudioOut2PortSetAttributes(uint64_t porto, const void *atr, uint
             }
         }
     }
-    r_pthread_mutex_lock(&s_ao_trava);
-    const int movido = ps_is_moved(&s_ps, porto);
-    r_pthread_mutex_unlock(&s_ao_trava);
-    if (movido && atr && n && n <= PS_ATTR_MAX) {
-        struct ps_attr f[PS_ATTR_MAX];
-        const uint32_t k = ps_filter(atr, n, f);
-        const int rc = k ? r_sceAudioOut2PortSetAttributes(porto, f, k) : 0;
-        static int ditos;
-        if (rc < 0 && __atomic_fetch_add(&ditos, 1, __ATOMIC_RELAXED) < 5)
-            fan_host_log("pad speaker: port 0x%llx refused %u attributes (first %u): 0x%x", (unsigned long long)porto, k, f[0].id, rc);
-        return rc;
-    }
     return r_sceAudioOut2PortSetAttributes(porto, atr, n64);
 }
 static int h_sceAudioOut2ContextCreate(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f)
@@ -767,23 +745,16 @@ static int h_sceAudioOut2ContextCreate(uint64_t a, uint64_t b, uint64_t c, uint6
 }
 static int h_sceAudioOut2PortCreate(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f)
 {
-    int movido, recusa;
-    const int rc = ps_create(r_sceAudioOut2PortCreate, a, b, c, d, e, f, &movido, &recusa);
+    const int rc = r_sceAudioOut2PortCreate(a, b, c, d, e, f);
     if (rc >= 0 && c) {
         const uint64_t porto = *(const uint64_t *)c;
         r_pthread_mutex_lock(&s_ao_trava);
-        ps_note(&s_ps, porto, movido > 0);
         const int vib = fan_fixes & FIX_PAD_HAPTICS && b > 0x10000 && b < 0x800000000000ull ? ph_open(&s_ph, a, porto, (const uint32_t *)b) : 0;
         const uint32_t bloco = ph_block(&s_ph, a);
         r_pthread_mutex_unlock(&s_ao_trava);
         if (vib)
             fan_host_log("haptics: port 0x%llx vibrates the controllers, format 0x%x, flags 0x%x, %u samples a block", (unsigned long long)porto,
                          ((const uint32_t *)b)[1], ((const uint32_t *)b)[3], bloco);
-        static int falas;
-        if (movido && __atomic_fetch_add(&falas, 1, __ATOMIC_RELAXED) < 8)
-            fan_host_log(movido > 0 ? "pad speaker: port 0x%llx plays in the headset (0x%x)"
-                                    : "pad speaker: port 0x%llx stays on the controller, the console refused a main port: 0x%x",
-                         (unsigned long long)porto, movido > 0 ? rc : recusa);
     }
     static int ditos;
     if (ditos++ < 16)
@@ -797,11 +768,7 @@ static int h_sceAudioOut2PortCreate(uint64_t a, uint64_t b, uint64_t c, uint64_t
 }
 static int h_sceAudioOutOpen(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f)
 {
-    int movido, recusa;
-    const int rc = ps_open(r_sceAudioOutOpen, a, b, c, d, e, f, &movido, &recusa);
-    if (movido)
-        fan_host_log("pad speaker: AudioOutOpen %s: 0x%x", movido > 0 ? "plays in the headset" : "stays on the controller, main port refused",
-                     movido > 0 ? rc : recusa);
+    const int rc = r_sceAudioOutOpen(a, b, c, d, e, f);
     static int ditos;
     if (ditos++ < 16)
         fan_host_log("som: AudioOutOpen usuario 0x%x tipo %d indice %d, %u amostras %u Hz formato 0x%x -> 0x%x", (unsigned)a,

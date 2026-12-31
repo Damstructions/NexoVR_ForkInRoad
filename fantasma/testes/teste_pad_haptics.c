@@ -3,7 +3,6 @@
  * The vibration a game plays as a sound, from the block to what each hand is told (src/pad_haptics.h, app_quest/src/haptics.h).
  * Ports, formats and contexts as in Resident Evil 4's log. Blocks are exactly as long as the console's: the sanitizer sees a read past. */
 #include "../src/pad_haptics.h"
-#include "../src/pad_speaker.h"
 #include "../app_quest/src/haptics.h"
 #include <math.h>
 #include <stdio.h>
@@ -72,9 +71,6 @@ int main(void)
     OK(NEAR(o[0].amp, 0.5, 0.02) && NEAR(o[0].hz, 160, 8) && o[1].amp == o[0].amp);
     OK(!ph_open(&s, 0x20002, 0x77, speaker) && !ph_find(&s, 0x77) && s.n == 2);    /* the number now belongs to another kind of port */
     for (uint64_t i = 0; i < 20; i++) OK(ph_open(&s, 0x10001, 0x500 + i, sense) && s.n <= PH_PORTS);
-
-    /* with the controller's speaker in the headset (pad_speaker.h), the vibration ports open as the game asked */
-    OK(PH_VIBRATION != PS_PAD2 && PH_VIBRATION != PS_MAIN);
 
     hap_hand h = {0};
     OK(hap_step(&h, 0, 0, 0) == HAP_NOTHING && hap_step(&h, 10, 75, 40) == HAP_PLAY);

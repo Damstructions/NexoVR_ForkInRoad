@@ -22,8 +22,6 @@ gcc -std=gnu11 -Wall -Wextra -fsanitize=address,undefined -O1 -g teste_aparelho.
 ../build/testes/teste_aparelho
 gcc -std=gnu11 -Wall -Wextra -fsanitize=address,undefined -O1 -g teste_offset.c -o ../build/testes/teste_offset -lm
 ../build/testes/teste_offset
-gcc -std=gnu11 -Wall -Wextra -fsanitize=address,undefined -O1 -g teste_pad_speaker.c -o ../build/testes/teste_pad_speaker
-../build/testes/teste_pad_speaker
 gcc -std=gnu11 -Wall -Wextra -fsanitize=address,undefined -O1 -g teste_pad_haptics.c -o ../build/testes/teste_pad_haptics -lm
 ../build/testes/teste_pad_haptics
 sed 's/\r$//' ../residente/biblioteca.c | sed -n '/^typedef struct.* lnc_param;/p;/^static struct {/,/^} L;/p;/^static uint32_t aberto(/,/^}/p;/^static int mudou_de_ideia(/p;/^static void abrir_jogo(/,/^}/p' > ../build/abrir_real.inc
