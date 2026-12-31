@@ -42,8 +42,11 @@ void cod_medir(const uint8_t *yuv, unsigned w, unsigned h, uint64_t chegou_us); 
 #define TAM_TUDO_DE(g) (NTV * TAM_IMAGEM + NSTREAM * TAM_STREAM_DE(g) + 0x200000u)
 _Static_assert(TAM_YUV(STREAM60_LARG, STREAM60_ALT) >= TAM_YUV(STREAM_LARG, STREAM_ALT), "a maior vem primeiro");
 #define O_CODIGO 0x0000u
+#define O_STREAM 0x2800u              /* the streaming program, after the TV one (k_espelho_tv, at O_CODIGO) */
 #define O_TABELA 0x4000u
 #define O_LISTA  0x8000u
+#define TAB_WORDS 384u    /* the table of the two programs; the second one starts at TAB2 */
+#define TAB2 0x200u
 #define O_MARCAS 0xc000u             /* 0 barreira, 4 fim, 0x100.. flips pela GPU, 0x400 + 8 * imagem: imagem lida */
 #define O_MEDIDA 0x10000u            /* a curva que medimos, para o modo 2 */
 #define O_COPIA  0x20000u            /* as quatro curvas do jogo, 0x4000 cada, so para o log */
@@ -63,12 +66,13 @@ static struct {
     uint64_t flip_do_jogo_us;
     /* copia da camada do mundo de cada imagem do jogo; n = quantas havia; cima = os olhos da camada de cima (menus,
      * textos), tem_cima = se ha */
-    struct { uint32_t c[0x130 / 4], n, cam[4][0x130 / 4], ncam; } olhos[16];   /* cam: cada camada registrada, inteira */
+    struct { uint32_t c[0x130 / 4], n, cam[8][0x130 / 4], ncam; } olhos[16];   /* cam: cada camada registrada, inteira */
     /* o pedido, do jogo para a nossa linha de trabalho */
     uint32_t pedidos, atendidos;
     uint32_t t[2][8], c[4][8];       /* os olhos; as curvas: olho * 2 + eixo, zeros = nao tem */
     uint32_t aviso[8], tem_aviso;    /* o painel por cima de tudo (fan_quadro.aviso) */
     uint32_t cima[2][8], tem_cima, cima_c[4][8];   /* os olhos da camada de cima e as curvas dela (zeros = nao tem) */
+    uint32_t panel[FAN_MAX_PANELS][8];             /* fan_quadro.panels: their textures; alpha 0 there = not registered */
     fan_quadro q;
     int64_t arg;
     struct { int imagem; int64_t arg; uint32_t valor; } flip[NFLIP];
@@ -102,6 +106,8 @@ static const float k_medida[64] = {
     0.9738f, 0.9770f, 0.9803f, 0.9836f, 0.9870f, 0.9905f, 0.9941f, 0.9980f,
 };
 
+_Static_assert(sizeof k_espelho_tv <= O_STREAM && O_STREAM + sizeof k_espelho <= O_TABELA && TAB_WORDS <= TAB2 && (TAB2 + TAB_WORDS) * 4 <= O_LISTA - O_TABELA,
+               "the programs and the tables fit in their places");
 static void limpar_cache(const void *p, size_t n)
 {
     for (const char *c = (const char *)((uintptr_t)p & ~(uintptr_t)63); c < (const char *)p + n; c += 64)
@@ -116,7 +122,7 @@ static void preparar_controle(uint8_t *m)
 {
     memset(m, 0, 0x10000);
     memcpy(m + O_CODIGO, k_espelho_tv, sizeof k_espelho_tv);
-    memcpy(m + O_CODIGO + 0x2000, k_espelho, sizeof k_espelho);
+    memcpy(m + O_STREAM, k_espelho, sizeof k_espelho);
     memcpy(m + O_MEDIDA, k_medida, sizeof k_medida);
     limpar_cache(m, 0x11000);
     __atomic_store_n(&e.mem, m, __ATOMIC_RELEASE);
@@ -567,7 +573,7 @@ static int s_copia_para = -1;   /* modo hardware: na mesma lista, copia a imagem
 static int s_tv_junto = -1;
 static uint32_t montar(uint32_t *l, uint64_t mem, uint32_t valor, uint32_t c[4][8], int copia, int stream, unsigned sl, unsigned sa)
 {
-    const uint64_t cod = mem + O_CODIGO + (stream ? 0x2000 : 0), tab = mem + O_TABELA, m = mem + O_MARCAS;
+    const uint64_t cod = mem + (stream ? O_STREAM : O_CODIGO), tab = mem + O_TABELA, m = mem + O_MARCAS;
     uint32_t *a = marca(l, m, valor);
     const uint32_t espera[7] = {0xc0053c00u, 3u | 1u << 4, (uint32_t)m, (uint32_t)(m >> 32), valor, 0xffffffffu, 4};
     memcpy(a, espera, sizeof espera);
@@ -597,7 +603,7 @@ static uint32_t montar(uint32_t *l, uint64_t mem, uint32_t valor, uint32_t c[4][
     memcpy(a, disp, sizeof disp);
     a += 7;
     if (!stream && s_copia_para >= 0) {   /* segunda passada na mesma lista: a tabela 2 copia a imagem para outra */
-        const uint64_t tab2 = tab + 0x400;
+        const uint64_t tab2 = tab + TAB2 * 4;
         memcpy(a, inval, sizeof inval);   /* a imagem recem-escrita e lida de novo: caches limpos */
         a += 8;
         const uint32_t usu2[4] = {0, 0, (uint32_t)tab2, (uint32_t)(tab2 >> 32)};
@@ -606,7 +612,7 @@ static uint32_t montar(uint32_t *l, uint64_t mem, uint32_t valor, uint32_t c[4][
         a += 7;
     }
     if (stream && s_tv_junto >= 0) {      /* a TV logo depois do streaming: o programa da TV, a tabela 2, o tamanho da TV */
-        const uint64_t cod_tv = mem + O_CODIGO, tab2 = tab + 0x400;
+        const uint64_t cod_tv = mem + O_CODIGO, tab2 = tab + TAB2 * 4;
         const uint32_t pgm_tv[2] = {(uint32_t)(cod_tv >> 8), (uint32_t)(cod_tv >> 40)};
         const uint32_t rsrc_tv[2] = {TV_RSRC1, rsrc[1]}, r3_tv = TV_RSRC3;
         const uint32_t usu2[4] = {0, 0, (uint32_t)tab2, (uint32_t)(tab2 >> 32)};
@@ -768,6 +774,7 @@ static uint32_t s_cima[2][8], s_cima_c[4][8];
 static int s_tem_cima;
 static uint32_t s_aviso[8];
 static int s_tem_aviso;
+static uint32_t s_panel[FAN_MAX_PANELS][8];
 
 static int s_dividir;    /* modo hardware: 1 = dois quadros por imagem da TV (jogo acima de 60); 0 = um, na altura toda */
 static int s_ant = -1;   /* lousa: de qual imagem da TV vem a metade de baixo (-1 = a ultima desenhada) */
@@ -854,6 +861,30 @@ static int desenhar(int k, uint32_t t[2][8], uint32_t c[4][8], fan_quadro *q, un
         memcpy(tab + 208, w, 32);
         tab[232] = ok ? q->aviso : 0;
     }
+    /* The panels under the layer on top (paineis.ll): 233 how many; each one at 256 + 32 * i: the T#, 8 + 8 * eye: crop and
+     * place as in 216, 24 the transparency */
+    tab[233] = 0;
+    for (int i = 0; i < q->npanels && i < FAN_MAX_PANELS; i++) {
+        const fan_panel *p = &q->panels[i];
+        uint32_t *w = tab + 256 + 32 * tab[233];
+        int ok = p->alpha != 0;
+        for (int o = 0; ok && o < 2; o++) {
+            const float *g = q->tan[o], *c3 = p->tan[o], *r = p->crop[o];
+            const float lx = c3[0] + c3[1], ly = c3[2] + c3[3];
+            ok &= lx > 0.001f && ly > 0.001f;
+            for (int j = 0; j < 4; j++)
+                ok &= g[j] > 0.01f && g[j] < 20.0f;
+            const float m[8] = {r[0], r[1], r[2], r[3], (c3[0] - g[0]) / lx, (c3[2] - g[2]) / ly, (g[0] + g[1]) / lx, (g[2] + g[3]) / ly};
+            memcpy(w + 8 + 8 * o, m, sizeof m);
+        }
+        if (!ok)
+            continue;
+        memcpy(w, s_panel[i], 32);
+        if ((w[1] >> 20 & 0x1ffu) == 0x82 && !linear)
+            w[1] = (w[1] & ~(0x1ffu << 20)) | 56u << 20;
+        w[24] = p->alpha;
+        tab[233]++;
+    }
     ficha_tv(tab + 16, (uint64_t)(uintptr_t)e.imagem[k], k >= NTV ? sl : e.tl, k >= NTV ? sa : e.ta);
     {   /* o tamanho da TV (espelho_tv.ll): faixa, olho, casa e meia altura (lousa) */
         const unsigned x = e.tl / LARG;
@@ -909,24 +940,24 @@ static int desenhar(int k, uint32_t t[2][8], uint32_t c[4][8], fan_quadro *q, un
     valor = valor == 0xffffffffu ? 1 : valor + 1;
     uint32_t *l = (uint32_t *)(e.mem + O_LISTA);
     if (k < NTV && s_copia_para >= 0 && s_copia_para < NTV && s_copia_para != k) {
-        uint32_t *tab2 = tab + 0x100;                  /* O_TABELA + 0x400 */
-        memcpy(tab2, tab, 240 * 4);
+        uint32_t *tab2 = tab + TAB2;
+        memcpy(tab2, tab, TAB_WORDS * 4);
         ficha_tv(tab2 + 16, (uint64_t)(uintptr_t)e.imagem[s_copia_para], e.tl, e.ta);
         ficha_tv(tab2 + 120, (uint64_t)(uintptr_t)e.imagem[k], e.tl, e.ta);
         tab2[112] = 2;
-        limpar_cache(tab2, 240 * 4);
+        limpar_cache(tab2, TAB_WORDS * 4);
     } else
         s_copia_para = -1;
     if (k >= NTV && s_tv_junto >= 0 && s_tv_junto < NTV) {   /* a TV na mesma lista: a mesma tabela, gravando na imagem da TV */
-        uint32_t *tab2 = tab + 0x100;
-        memcpy(tab2, tab, 240 * 4);
+        uint32_t *tab2 = tab + TAB2;
+        memcpy(tab2, tab, TAB_WORDS * 4);
         ficha_tv(tab2 + 16, (uint64_t)(uintptr_t)e.imagem[s_tv_junto], e.tl, e.ta);
         tab2[112] = 0;
-        limpar_cache(tab2, 240 * 4);
+        limpar_cache(tab2, TAB_WORDS * 4);
     } else
         s_tv_junto = -1;
     const uint32_t n = montar(l, (uint64_t)(uintptr_t)e.mem, valor, c, copia, k >= NTV, sl, sa);
-    limpar_cache(tab, 240 * 4);
+    limpar_cache(tab, TAB_WORDS * 4);
     limpar_cache(l, n * 4);
     struct { void *palavras; uint32_t n; uint8_t marca, r[3]; } envio = {l, n, 0, {0}};
     const int rc = r_sceAgcDriverSubmitDcb(&envio);
@@ -982,7 +1013,7 @@ void esp_registrar(int inicio, void *const *imagens, int n)
                 }
             {
                 static int ditas;
-                for (uint32_t j = 0; d->n > 1 && j < d->n && j < 4 && ditas < 8; j++, ditas++) {
+                for (uint32_t j = 0; d->n > 1 && j < d->n && j < (fan_fixes & FIX_ALL_LAYERS ? 8 : 4) && ditas < 8; j++, ditas++) {
                     const uint32_t *cj = d->camada + j * 0x130 / 4;
                     fan_host_log("espelho: camada %u: tipo 0x%x, olhos %08x %08x / %08x %08x", j, cj[0], cj[1], cj[2], cj[9], cj[10]);
                 }
@@ -1005,7 +1036,8 @@ void esp_registrar(int inicio, void *const *imagens, int n)
             }
             memcpy(e.olhos[inicio + i].c, d->camada + k * 0x130 / 4, 0x130);
             (void)k2;
-            e.olhos[inicio + i].ncam = d->n < 4 ? d->n : 4;
+            const uint32_t cabem = fan_fixes & FIX_ALL_LAYERS ? 8 : 4;    /* Resident Evil 4 registers 5: the one on top is the last */
+            e.olhos[inicio + i].ncam = d->n < cabem ? d->n : cabem;
             for (uint32_t j = 0; j < e.olhos[inicio + i].ncam; j++)
                 memcpy(e.olhos[inicio + i].cam[j], d->camada + j * 0x130 / 4, 0x130);
             e.olhos[inicio + i].n = d->n;
@@ -1055,6 +1087,11 @@ void esp_quadro(int imagem, int64_t arg)
         e.tem_aviso = q.aviso && q.num_aviso < nc;
         if (e.tem_aviso)
             memcpy(e.aviso, e.olhos[imagem].cam[q.num_aviso] + 1, sizeof e.aviso);
+        for (int i = 0; i < q.npanels; i++)
+            if (q.panels[i].num < nc)
+                memcpy(e.panel[i], e.olhos[imagem].cam[q.panels[i].num] + 1, sizeof e.panel[i]);
+            else
+                q.panels[i].alpha = 0;
         if (q.num_mundo < nc)
             memcpy(e.t, e.olhos[imagem].cam[q.num_mundo] + 1, sizeof e.t);
         memset(e.c, 0, sizeof e.c);
@@ -1470,6 +1507,7 @@ static void *trabalho(void *x)
             s_tem_cima = e.tem_cima;
             memcpy(s_aviso, e.aviso, sizeof s_aviso);
             s_tem_aviso = e.tem_aviso;
+            memcpy(s_panel, e.panel, sizeof s_panel);
             q = e.q;
             arg = e.arg;
             e.chegou_pego = e.chegou_us;

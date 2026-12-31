@@ -478,10 +478,9 @@ static int sem_pose(const uint8_t *camada)
     return camada[0x9c] || !(m > 0.5f && m < 1.5f);
 }
 
-/* Poe um painel plano (0x11) no quadro: no lugar da camada de cima, ou por cima dela (aviso). 1 = posto. */
-static int por_painel(fan_quadro *q, const uint8_t *painel, int aviso)
+/* Onde um painel plano (0x11) fica em cada olho, e o pedaco da textura. Devolve a transparencia (1..3); 0 = nao serve. */
+static uint8_t medir_painel(const uint8_t *painel, float ta[2][4], float re[2][4])
 {
-    float (*ta)[4] = aviso ? q->tan3 : q->tan2, (*re)[4] = aviso ? q->recorte3 : q->recorte2;
     uint32_t u[12];                      /* 1 numero, 2..3 textura, 8..11 recorte */
     float f[9];                          /* largura, altura, x, y, z, giro x y z w */
     memcpy(u, painel, sizeof u);
@@ -509,12 +508,60 @@ static int por_painel(fan_quadro *q, const uint8_t *painel, int aviso)
         re[e][3] = (float)u[9] / (float)u[3];
     }
     /* +0x30, do proprio jogo: 1 = cor ja multiplicada pelo alfa, 0 = cor inteira, 2 = sem transparencia */
-    const uint8_t alfa = painel[0x30] == 1 ? 1 : painel[0x30] == 0 ? 2 : 3;
+    return painel[0x30] == 1 ? 1 : painel[0x30] == 0 ? 2 : 3;
+}
+
+/* Poe um painel plano no quadro: no lugar da camada de cima, ou por cima dela (aviso). 1 = posto. */
+static int por_painel(fan_quadro *q, const uint8_t *painel, int aviso)
+{
+    const uint8_t alfa = aviso ? medir_painel(painel, q->tan3, q->recorte3) : medir_painel(painel, q->tan2, q->recorte2);
+    if (!alfa)
+        return 0;
     if (aviso)
-        q->num_aviso = (uint8_t)u[1], q->aviso = alfa;
+        q->num_aviso = painel[0x04], q->aviso = alfa;
     else
-        q->num_cima = (uint8_t)u[1], q->painel = alfa;
+        q->num_cima = painel[0x04], q->painel = alfa;
     return 1;
+}
+
+/* FIX_ALL_LAYERS. Resident Evil 4 sends five layers in every picture of the game: the world, three panels and one more eye pair
+ * on top, stuck to the face. The way above draws one panel only, over everything. Here each panel keeps its place in the
+ * game's order: those before the layer on top (or all, without one) go under it, the last one after it goes over it. */
+static void every_panel(fan_quadro *q, const uint8_t *layers, int n, const uint8_t *top)
+{
+    static uint8_t seen[8][0x58];
+    static int told[8];
+    for (int i = 0; i < n && i < 8; i++) {
+        const uint8_t *c = layers + i * 0x148;
+        if (c[0] != 0x11)
+            continue;
+        if (memcmp(seen[i], c, sizeof seen[i]) && told[i] < 12) {      /* for the log: where each panel is, when it changes */
+            uint32_t w[28];
+            float f[9];
+            told[i]++;
+            memcpy(seen[i], c, sizeof seen[i]);
+            memcpy(w, c, sizeof w);
+            memcpy(f, c + 0x34, sizeof f);
+            fan_host_log("layers: frame %llu, panel %d is number %u, %ux%u of %ux%u at %u,%u, mode %u, %.2f x %.2f m at %.2f %.2f %.2f, "
+                         "turn %.3f %.3f %.3f %.3f, after it %08x %08x %08x %08x %08x %08x", (unsigned long long)q->quadro, i, w[1], w[8], w[9],
+                         w[2], w[3], w[10], w[11], c[0x30], (double)f[0], (double)f[1], (double)f[2], (double)f[3], (double)f[4],
+                         (double)f[5], (double)f[6], (double)f[7], (double)f[8], w[22], w[23], w[24], w[25], w[26], w[27]);
+        }
+        if (top && c > top) {
+            por_painel(q, c, 1);
+        } else if (q->npanels < FAN_MAX_PANELS) {
+            fan_panel *p = &q->panels[q->npanels];
+            p->num = c[0x04];
+            p->alpha = medir_painel(c, p->tan, p->crop);
+            q->npanels += p->alpha != 0;
+        }
+    }
+    static int before = -1, changes;
+    const int now = n << 16 | q->npanels << 8 | (top ? top[0x04] : 0xff);
+    if (now != before && changes++ < 30)
+        fan_host_log("layers: frame %llu, %d sent; drawn: the world, %u panels, %s", (unsigned long long)q->quadro, n, q->npanels,
+                     top ? "the layer on top" : "nothing on top");
+    before = now;
 }
 
 uint32_t fan_params, fan_param_multi;   /* SetParam feitos; o numero do ultimo com mais de uma camada (0 = nenhum) */
@@ -754,7 +801,11 @@ int fan_sceHmd2ReprojectionSetParam(uint32_t buffer, uint64_t frame, const void 
                 if (!primeiro)
                     primeiro = painel;
             }
-        q->painel = q->aviso = 0;
+        q->painel = q->aviso = q->npanels = 0;
+        if (fan_fixes & FIX_ALL_LAYERS && !q->sem_mundo) {
+            every_panel(q, todas, camadas, cima);
+            painel = NULL;
+        }
         /* com camada de cima (o HITMAN manda as tres), o painel vai por cima dela: aviso, tan3 e recorte3. Dois paineis
          * sem camada de cima (um filme e a legenda dele): o primeiro toma o lugar dela e o ultimo vai por cima */
         if (scenes && painel && !cima && primeiro != painel && por_painel(q, primeiro, 0))
@@ -762,7 +813,7 @@ int fan_sceHmd2ReprojectionSetParam(uint32_t buffer, uint64_t frame, const void 
         else if (painel)
             por_painel(q, painel, cima != NULL);
     } else if (ok && camada && camadas > 0)
-        s.param[frame % FRAME_SLOTS].painel = s.param[frame % FRAME_SLOTS].aviso = 0;
+        s.param[frame % FRAME_SLOTS].painel = s.param[frame % FRAME_SLOTS].aviso = s.param[frame % FRAME_SLOTS].npanels = 0;
     pthread_mutex_unlock(&s_lock);
     return ok ? 0 : refuse("SetParam: quadro que nao foi comecado");
 }

@@ -49,10 +49,11 @@ def secoes(o):
     nomes = o[s[strx][4]:]
     return {nomes[x[0]:nomes.index(b'\0', x[0])].decode(): o[x[4]:x[4] + x[5]] for x in s if x[1] != 8}
 
-base = (AQUI / 'espelho_tv.ll').read_text(encoding='utf8')
+base = (AQUI / 'espelho_tv.ll').read_text(encoding='utf8') + (AQUI / 'paineis.ll').read_text(encoding='utf8')
 decl2 = 'declare float @curva(i32, i32, float, ptr addrspace(4))\n'
 decl = 'declare <4 x float> @amostra(i32, float, float, ptr addrspace(4))\n'
-assert base.count(decl) == 1 and base.count(decl2) == 1
+decl3 = 'declare <4 x float> @amostra_painel(i32, float, float, ptr addrspace(4))\n'
+assert base.count(decl) == 1 and base.count(decl2) == 1 and base.count(decl3) == 1
 
 ramos = ''.join(f'''
 r{k}:
@@ -153,6 +154,17 @@ anterior:
 }
 attributes #0 = { "target-cpu"="gfx1013" "target-features"="+wavefrontsize32,-wavefrontsize64" }
 !0 = !{}
+''').replace(decl3, '''
+define <4 x float> @amostra_painel(i32 %i, float %u, float %v, ptr addrspace(4) %t) alwaysinline {
+  %ps = getelementptr i32, ptr addrspace(4) %t, i32 24
+  %s = load <4 x i32>, ptr addrspace(4) %ps, align 16, !invariant.load !0
+  %i32w = mul i32 %i, 32
+  %ib = add i32 %i32w, 256
+  %pp = getelementptr i32, ptr addrspace(4) %t, i32 %ib
+  %tp = load <8 x i32>, ptr addrspace(4) %pp, align 16, !invariant.load !0
+  %cp = call <4 x float> @llvm.amdgcn.image.sample.lz.2d.v4f32.f32(i32 15, float %u, float %v, <8 x i32> %tp, <4 x i32> %s, i1 false, i32 0, i32 0)
+  ret <4 x float> %cp
+}
 ''').replace('alwaysinline {', 'alwaysinline "target-cpu"="gfx1013" "target-features"="+wavefrontsize32,-wavefrontsize64" {')
 gpu = gpu.replace('define float @cod', 'define internal float @cod').replace('define float @mapa', 'define internal float @mapa').replace('define float @lugar', 'define internal float @lugar').replace('define float @curva', 'define internal float @curva').replace('define <4 x float>', 'define internal <4 x float>')
 g = montar('target triple = "amdgcn-mesa-mesa3d"\n' + gpu, b'amdgcn-mesa-mesa3d', b'gfx1013', b'+wavefrontsize32,-wavefrontsize64')

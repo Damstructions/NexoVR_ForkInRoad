@@ -154,7 +154,15 @@ olho:
   %c12 = fadd <4 x float> %c1, %c2
   %c34 = fadd <4 x float> %c3, %c4
   %c14 = fadd <4 x float> %c12, %c34
-  %c = fmul <4 x float> %c14, <float 0.25, float 0.25, float 0.25, float 0.25>
+  %cw = fmul <4 x float> %c14, <float 0.25, float 0.25, float 0.25, float 0.25>
+  ; the flat panels between the world and the layer on top (paineis.ll)
+  %pnx = fadd float %fx0, 0.5
+  %pny = fadd float %fy0, 0.5
+  %pgx = fdiv float %pnx, %folarg
+  %pgy = fdiv float %pny, %foalt
+  %pmu = call float @mapa(float %pgx, i32 %ix, ptr addrspace(4) %t)
+  %pmv = call float @mapa(float %pgy, i32 %iy, ptr addrspace(4) %t)
+  %c = call <4 x float> @paineis(<4 x float> %cw, i32 %e, float %pmu, float %pmv, ptr addrspace(4) %t)
   %pcima = getelementptr i32, ptr addrspace(4) %t, i32 128
   %tcima = load i32, ptr addrspace(4) %pcima, align 4
   %temcima = icmp ne i32 %tcima, 0

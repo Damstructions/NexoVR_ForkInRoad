@@ -134,6 +134,7 @@ __m128 amostra(int e, float u, float v, const uint32_t *t)
     return _mm_setr_ps(amostra_falsa(e, (int)(u * (float)ficha_l(f)), (int)(v * (float)ficha_a(f)), 0),
                        amostra_falsa(e, (int)(u * (float)ficha_l(f)), (int)(v * (float)ficha_a(f)), 1), e ? 1.0f : 0.25f, 1.0f);
 }
+__m128 amostra_painel(int i, float u, float v, const uint32_t *t) { (void)i; (void)u; (void)v; (void)t; s_erros++; return _mm_setzero_ps(); }   /* no panels here */
 /* a curva, como a GPU a le: bilinear, pontos em (i + 0,5) / n */
 float curva(int e, int eixo, float u, const uint32_t *t)
 {
