@@ -118,6 +118,8 @@ enum {
 #define FAN_SENSE_GRAUS  32.0f
 void fan_set_controles(int (*fonte)(int lado, uint64_t time_us, fan_controle *out));
 void fan_controle_at(int lado, uint64_t time_us, fan_controle *out);   /* sem fonte: desligado */
+void fan_vibration(int side, uint8_t force, uint32_t hz);   /* FIX_PAD_HAPTICS: from the vibration the game plays as a sound */
+int fan_vibration_hz(uint8_t quarter[2]);   /* 1 = this game gives it: each hand's frequency / 4 (0 = not known), of the last fan_vibracao */
 uint8_t fan_vibracao(int lado);      /* a maior forca pedida desde a ultima leitura; 0 = parado */
 void fan_qmul(const float a[4], const float b[4], float o[4]);
 void fan_qrot(const float q[4], const float v[3], float o[3]);

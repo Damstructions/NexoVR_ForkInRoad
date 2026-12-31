@@ -114,6 +114,10 @@ void fan_pose_at(uint64_t t, fan_pose *o)
 /* -- os controles ----------------------------------------------------------- */
 static int (*s_controles)(int, uint64_t, fan_controle *);
 static uint8_t s_vibra[2], s_vibra_pico[2];
+#define VIBRATION_LIVE_US 100000u    /* the game stopped giving it (a pause, a closed port): the hand stops too */
+static int s_vib_detail;             /* the four below are only for fan_vibration; under s_lock, like the two above */
+static uint64_t s_vib_us[2];
+static uint32_t s_vib_hz[2], s_vib_hz_top[2], s_vib_hz_read[2];
 void fan_set_controles(int (*fonte)(int, uint64_t, fan_controle *)) { s_controles = fonte; }
 
 void fan_controle_at(int lado, uint64_t t, fan_controle *o)
@@ -128,10 +132,40 @@ void fan_controle_at(int lado, uint64_t t, fan_controle *o)
 uint8_t fan_vibracao(int lado)
 {
     pthread_mutex_lock(&s_lock);
+    if (s_vib_detail && s_vibra[lado & 1] && fan_host_now_us() - s_vib_us[lado & 1] > VIBRATION_LIVE_US)
+        s_vibra[lado & 1] = 0;
+    s_vib_hz_read[lado & 1] = s_vib_hz_top[lado & 1];
+    s_vib_hz_top[lado & 1] = s_vib_hz[lado & 1];
     const uint8_t v = s_vibra_pico[lado & 1];
     s_vibra_pico[lado & 1] = s_vibra[lado & 1];
     pthread_mutex_unlock(&s_lock);
     return v;
+}
+
+/* The frequency that goes with a strength is the one of the strongest moment since the last read. */
+void fan_vibration(int side, uint8_t force, uint32_t hz)
+{
+    side &= 1;
+    const uint64_t now = fan_host_now_us();
+    pthread_mutex_lock(&s_lock);
+    s_vib_detail = 1;
+    s_vib_us[side] = now;
+    s_vibra[side] = force;
+    s_vib_hz[side] = hz;
+    if (force >= s_vibra_pico[side]) {
+        s_vibra_pico[side] = force;
+        s_vib_hz_top[side] = hz;
+    }
+    pthread_mutex_unlock(&s_lock);
+}
+int fan_vibration_hz(uint8_t quarter[2])
+{
+    pthread_mutex_lock(&s_lock);
+    const int detail = s_vib_detail;
+    for (int i = 0; i < 2; i++)
+        quarter[i] = (uint8_t)(s_vib_hz_read[i] > 1020 ? 255 : (s_vib_hz_read[i] + 2) / 4);
+    pthread_mutex_unlock(&s_lock);
+    return detail;
 }
 
 void fan_get_stats(fan_stats *out)

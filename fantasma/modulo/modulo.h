@@ -95,6 +95,7 @@
     X(ScePad, int, scePadVrControllerReadCombinedState, (uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t)) \
     X(ScePad, int, scePadVrControllerGetTriggerEffectState, (uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t)) \
     X(SceAudioOut, int, sceAudioOutOpen, (uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t)) \
+    X(SceAudioOut, int, sceAudioOut2ContextCreate, (uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t)) \
     X(SceAudioOut, int, sceAudioOut2PortCreate, (uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t)) \
     X(SceAudioOut, int, sceAudioOut2PortSetAttributes, (uint64_t, const void *, uint64_t)) \
     X(ScePad, int, scePadClose, (int))                                                                        \

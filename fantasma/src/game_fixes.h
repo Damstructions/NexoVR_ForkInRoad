@@ -11,12 +11,13 @@
 #define FIX_FLAT_SCENES  1u          /* pictures without a world layer (films, panels alone) are drawn, not dropped */
 #define FIX_EVERY_CENTRE 2u          /* every centre request of the game counts, and the head leaves the old centre at once */
 #define FIX_ALL_LAYERS   8u          /* every layer of the picture is drawn: up to 8 registered, all the flat panels, in the game's order */
+#define FIX_PAD_HAPTICS  16u         /* the controllers' detailed vibration, which the game plays as a sound: strength and frequency (pad_haptics.h) */
 #define FIX_HAND_MOTION  4u          /* the hands' speed and acceleration where the game reads them (pump, stab, throw) */
 
 typedef struct { char title[10]; uint32_t fixes; } game_fixes_t;
 static const game_fixes_t k_game_fixes[] = {
-    {"PPSA07411", FIX_FLAT_SCENES | FIX_EVERY_CENTRE | FIX_HAND_MOTION | FIX_ALL_LAYERS},   /* Resident Evil 4, Americas: the one tested */
-    {"PPSA07412", FIX_FLAT_SCENES | FIX_EVERY_CENTRE | FIX_HAND_MOTION | FIX_ALL_LAYERS},   /* Resident Evil 4, Europe: the same game */
+    {"PPSA07411", FIX_FLAT_SCENES | FIX_EVERY_CENTRE | FIX_HAND_MOTION | FIX_ALL_LAYERS | FIX_PAD_HAPTICS},   /* Resident Evil 4, Americas: the one tested */
+    {"PPSA07412", FIX_FLAT_SCENES | FIX_EVERY_CENTRE | FIX_HAND_MOTION | FIX_ALL_LAYERS | FIX_PAD_HAPTICS},   /* Resident Evil 4, Europe: the same game */
 };
 
 static inline uint32_t game_fixes(const char *title)

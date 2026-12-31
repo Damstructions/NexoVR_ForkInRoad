@@ -4,6 +4,7 @@
  * (enviar, enviarMaos, enviarVisao em quest/index.html; formato em src/cabeca.h). */
 #include "comum.h"
 #include "nexo.h"
+#include "haptics.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -18,7 +19,8 @@ static XrPath s_mao[2];
 static XrSpace s_pega[2], s_mira[2];
 static uint32_t s_seq;
 static uint16_t s_centrar;
-static double s_juntos, s_options, s_pedido_centro, s_tremendo[2];   /* s_pedido_centro: segura o Options pelo jogo ate aqui */
+static double s_juntos, s_options, s_pedido_centro, s_tremendo[2];
+static hap_hand s_hap[2];
 static uint32_t s_fanq_visto;
 static int s_presente[2];
 static struct { float p[3], q[4]; double quando; int tem; } s_ultima[2];
@@ -323,6 +325,7 @@ void entrada_nova_sessao(void)
     s_juntos = s_options = s_pedido_centro = s_menu_desde = 0;
     s_segura = 0;
     s_tremendo[0] = s_tremendo[1] = 0;
+    memset(s_hap, 0, sizeof s_hap);
     pthread_mutex_lock(&g_ps5.trava);
     memset(g_ps5.envios, 0, sizeof g_ps5.envios);
     memset(g_ps5.desenhos, 0, sizeof g_ps5.desenhos);
@@ -573,11 +576,18 @@ void entrada_visao(const XrFovf fov[2])
 }
 
 /* a forca de agora vem em cada FANQ: um pulso curto, renovado enquanto durar */
-static void pulso(XrSession se, int m, float forca, int64_t ns)
+static void pulso_hz(XrSession se, int m, float forca, float hz, int64_t ns)
 {
-    XrHapticVibration hv = {.type = XR_TYPE_HAPTIC_VIBRATION, .duration = ns, .frequency = XR_FREQUENCY_UNSPECIFIED, .amplitude = forca};
+    XrHapticVibration hv = {.type = XR_TYPE_HAPTIC_VIBRATION, .duration = ns, .frequency = hz > 0 ? hz : XR_FREQUENCY_UNSPECIFIED, .amplitude = forca};
     XrHapticActionInfo hi = {.type = XR_TYPE_HAPTIC_ACTION_INFO, .action = a_vibrar, .subactionPath = s_mao[m]};
     xrApplyHapticFeedback(se, &hi, (const XrHapticBaseHeader *)&hv);
+}
+
+static void pulso(XrSession se, int m, float forca, int64_t ns) { pulso_hz(se, m, forca, 0, ns); }
+static void parar(XrSession se, int m)
+{
+    XrHapticActionInfo hi = {.type = XR_TYPE_HAPTIC_ACTION_INFO, .action = a_vibrar, .subactionPath = s_mao[m]};
+    xrStopHapticFeedback(se, &hi);
 }
 
 void entrada_vibrar(XrSession se)
@@ -588,13 +598,22 @@ void entrada_vibrar(XrSession se)
     }
     pthread_mutex_lock(&g_ps5.trava);
     const uint32_t n = g_ps5.fanq_n;
-    const uint8_t v[2] = {g_ps5.vibra[0], g_ps5.vibra[1]};
+    const uint8_t v[2] = {g_ps5.vibra[0], g_ps5.vibra[1]}, hz4[2] = {g_ps5.vibra_hz4[0], g_ps5.vibra_hz4[1]};
+    const int detail = g_ps5.vibra_detail;
     pthread_mutex_unlock(&g_ps5.trava);
     if (n == s_fanq_visto || !g_aj.vibrar) return;
     s_fanq_visto = n;
     const double agora = agora_ms();
     for (int m = 0; m < 2; m++) {
-        if (!s_presente[m]) continue;
+        if (!s_presente[m]) { s_hap[m] = (hap_hand){0}; continue; }
+        if (detail) {
+            const int faz = hap_step(&s_hap[m], agora, v[m], hz4[m]);
+            if (faz == HAP_STOP) parar(se, m);
+            if (faz != HAP_PLAY) continue;
+            atomic_fetch_add(&g_med.vibrou, 1);
+            pulso_hz(se, m, (float)v[m] / 255.0f, hap_hz(hz4[m]), HAP_PULSE_NS);
+            continue;
+        }
         if (!v[m]) { s_tremendo[m] = 0; continue; }
         if (agora - s_tremendo[m] <= 40) continue;
         s_tremendo[m] = agora;

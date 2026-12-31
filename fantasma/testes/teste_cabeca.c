@@ -117,6 +117,17 @@ int main(int argc, char **argv)
         fan_qrot(q, tras, v); CHECK(fabsf(asinf(v[1]) * 57.29578f + 32.0f) < 0.1f);  /* 32 graus abaixo da mira */
         CHECK(fan_scePadVrControllerSetVibration(dir, 200) == 0 && fan_scePadVrControllerSetVibration(dir, 0) == 0);
         CHECK(fan_vibracao(1) == 200 && fan_vibracao(1) == 0 && fan_vibracao(0) == 0);   /* o toque curto nao se perde */
+        {   /* the detailed vibration: the frequency of the strongest moment, and a game that goes quiet stops the hand */
+            uint8_t q4[2];
+            CHECK(fan_vibration_hz(q4) == 0);
+            fan_vibration(1, 90, 80); fan_vibration(1, 200, 160); fan_vibration(1, 50, 320);
+            CHECK(fan_vibracao(1) == 200 && fan_vibracao(0) == 0 && fan_vibration_hz(q4) == 1 && q4[1] == 40 && q4[0] == 0);
+            CHECK(fan_vibracao(1) == 50 && fan_vibration_hz(q4) == 1 && q4[1] == 80);
+            now += 120000;
+            fan_vibracao(1);
+            CHECK(fan_vibracao(1) == 0);
+            now -= 120000;
+        }
         {   /* the longer request: nothing left over from the game's memory, and nothing written past the answer */
             uint8_t g3[0x30] = {0x30}, r3[0x1a8 + 8];
             const uint64_t tag = 0x1122334455667788ull; const uint32_t speeds = 3;
