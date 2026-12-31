@@ -5,6 +5,7 @@
  * bibliotecas da Sony nem do codigo do jogo muda. Quem procura funcoes pelo nome
  * (sceKernelDlsym) tambem passa por aqui. */
 #include "modulo.h"
+#include "../src/pad_speaker.h"
 #include "avisos.h"
 #include "abertura.h"
 #include "com_imagem.h"
@@ -592,6 +593,7 @@ struct ao2_atributo { uint32_t id; int32_t reservado; const void *valor; uint64_
 static struct { uint64_t porto; int lado, s16, listado; uint32_t vezes, bufs; float pico, fase[4]; } s_ao[AO_PORTOS];
 static int s_ao_n, s_ao_vib;
 static pthread_mutex_t s_ao_trava = PTHREAD_MUTEX_INITIALIZER;
+static ps_moved s_ps;                /* the controller-speaker ports that play in the main sound; under s_ao_trava */
 
 /* O porto de vibracao leva as duas maos juntas, amostras intercaladas (esquerda, direita, ...). fase[k] =
  * o pico das amostras de posicao k (mod 4): o log mostra quantos canais ha; a forca usa par/impar. */
@@ -722,11 +724,35 @@ static int h_sceAudioOut2PortSetAttributes(uint64_t porto, const void *atr, uint
             }
         }
     }
+    r_pthread_mutex_lock(&s_ao_trava);
+    const int movido = ps_is_moved(&s_ps, porto);
+    r_pthread_mutex_unlock(&s_ao_trava);
+    if (movido && atr && n && n <= PS_ATTR_MAX) {
+        struct ps_attr f[PS_ATTR_MAX];
+        const uint32_t k = ps_filter(atr, n, f);
+        const int rc = k ? r_sceAudioOut2PortSetAttributes(porto, f, k) : 0;
+        static int ditos;
+        if (rc < 0 && __atomic_fetch_add(&ditos, 1, __ATOMIC_RELAXED) < 5)
+            fan_host_log("pad speaker: port 0x%llx refused %u attributes (first %u): 0x%x", (unsigned long long)porto, k, f[0].id, rc);
+        return rc;
+    }
     return r_sceAudioOut2PortSetAttributes(porto, atr, n64);
 }
 static int h_sceAudioOut2PortCreate(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f)
 {
-    const int rc = r_sceAudioOut2PortCreate(a, b, c, d, e, f);
+    int movido, recusa;
+    const int rc = ps_create(r_sceAudioOut2PortCreate, a, b, c, d, e, f, &movido, &recusa);
+    if (rc >= 0 && c) {
+        const uint64_t porto = *(const uint64_t *)c;
+        r_pthread_mutex_lock(&s_ao_trava);
+        ps_note(&s_ps, porto, movido > 0);
+        r_pthread_mutex_unlock(&s_ao_trava);
+        static int falas;
+        if (movido && __atomic_fetch_add(&falas, 1, __ATOMIC_RELAXED) < 8)
+            fan_host_log(movido > 0 ? "pad speaker: port 0x%llx plays in the headset (0x%x)"
+                                    : "pad speaker: port 0x%llx stays on the controller, the console refused a main port: 0x%x",
+                         (unsigned long long)porto, movido > 0 ? rc : recusa);
+    }
     static int ditos;
     if (ditos++ < 16)
     {
@@ -739,7 +765,11 @@ static int h_sceAudioOut2PortCreate(uint64_t a, uint64_t b, uint64_t c, uint64_t
 }
 static int h_sceAudioOutOpen(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f)
 {
-    const int rc = r_sceAudioOutOpen(a, b, c, d, e, f);
+    int movido, recusa;
+    const int rc = ps_open(r_sceAudioOutOpen, a, b, c, d, e, f, &movido, &recusa);
+    if (movido)
+        fan_host_log("pad speaker: AudioOutOpen %s: 0x%x", movido > 0 ? "plays in the headset" : "stays on the controller, main port refused",
+                     movido > 0 ? rc : recusa);
     static int ditos;
     if (ditos++ < 16)
         fan_host_log("som: AudioOutOpen usuario 0x%x tipo %d indice %d, %u amostras %u Hz formato 0x%x -> 0x%x", (unsigned)a,
