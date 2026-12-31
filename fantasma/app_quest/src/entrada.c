@@ -19,7 +19,7 @@ static XrPath s_mao[2];
 static XrSpace s_pega[2], s_mira[2];
 static uint32_t s_seq;
 static uint16_t s_centrar;
-static double s_juntos, s_options, s_pedido_centro, s_tremendo[2];
+static double s_juntos, s_options, s_pedido_centro, s_tremendo[2];   /* s_pedido_centro: segura o Options pelo jogo ate aqui */
 static hap_hand s_hap[2];
 static uint32_t s_fanq_visto;
 static int s_presente[2];
