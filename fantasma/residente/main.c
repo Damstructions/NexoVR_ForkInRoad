@@ -15,7 +15,6 @@
 #include "saltos.h"
 #include "mascara.h"
 #include "../modulo/abertura.h"
-#include "../modulo/vr_start.h"
 #include "../src/game_fixes.h"
 #include "porta.h"
 #include "pt.h"
@@ -620,43 +619,6 @@ static void abertura(pid_t pid)
     diga("abertura: logos do Horizon %s (retorno %d)", depois == c->abertura ? "ligados" : "NAO ligados", rc);
 }
 
-/* Resident Evil Village (modulo/vr_start.h), with the game still at the door: nothing of it runs yet. */
-static void vr_start(pid_t pid)
-{
-    const mod_cabecalho *c = (const mod_cabecalho *)(s_m.copia + s_m.cabecalho);
-    uint64_t base = 0;
-    uint8_t f[0x80], j[14];
-    if (!(s_fixes & FIX_VR_START) || cada_biblioteca(pid, achar_eboot, &base) != 1 || !base)
-        return;
-    const uint64_t at = base + VRS_FUNCTION, rest = at + VRS_COPIED;
-    if (ler(pid, at, f, sizeof f) != 0 || !vrs_same(f)) {
-        diga("VR start: another version of the game, left alone");
-        return;
-    }
-    vrs_jump(j, c->vr_start);
-    const int rc = escrever(pid, c->vr_start_rest, &rest, 8) != 0 ? -1 : escrever_codigo(pid, at, j, sizeof j);
-    diga("VR start: the first picture will wait for its targets -> %d", rc);
-}
-#ifdef FAN_TRIAL
-static void despejar(pid_t pid, const char *nome, uint64_t a, size_t n);
-/* Who turns "VR is on" on in Village's renderer: the code around each write to +0xaf8, for the crash record. */
-static void vr_start_writers(pid_t pid, uint64_t base)
-{
-    static uint8_t b[0x10000 + 16];
-    int said = 0;
-    for (uint64_t a = base + 0x7340000; a < base + 0x7420000 && said < 6; a += 0x10000) {
-        if (ler(pid, a, b, sizeof b) != 0)
-            continue;
-        for (size_t i = 0; i < 0x10000 && said < 6; i++)
-            if ((b[i] == 0xc6 || b[i] == 0x88) && (b[i + 1] & 0xc0) == 0x80 && b[i + 2] == 0xf8 && b[i + 3] == 0x0a && !b[i + 4] && !b[i + 5]) {
-                diga("    writes +0xaf8: eboot.bin+0x%llx", (unsigned long long)(a + i - base));
-                despejar(pid, "writer", a + i - 1024, 1536);
-                said++;
-            }
-    }
-}
-#endif
-
 static int colocar(pid_t pid)
 {
     const size_t tam = car_tamanho(modulo_elf);
@@ -748,7 +710,7 @@ static int colocar(pid_t pid)
     if (passada(pid, 1) < 0 || !s_t.eboot)
         return -1;
     if (s_caixa)
-        abertura(pid), vr_start(pid);
+        abertura(pid);
     return 0;
 }
 
@@ -1316,15 +1278,6 @@ static void queda(pid_t pid, const mod_cabecalho *c)
         for (int i = 1; i < 16; i++)
             if (i != 9)
                 despejar(pid, k[i], q.r[i], i >= 12 || i == 8 ? 256 : 64);
-        uint64_t look = 0;
-        if (s_fixes & FIX_VR_START && ler(pid, c->conversa + offsetof(mod_conversa, look), &look, 8) == 0 && look) {
-            despejar(pid, "renderer", look + 0x5c0, VRS_SIZE - 0x5c0);
-#ifdef FAN_TRIAL
-            uint64_t base = 0;
-            if (cada_biblioteca(pid, achar_eboot, &base) == 1)
-                vr_start_writers(pid, base);
-#endif
-        }
     }
     espiar(pid);
     for (int i = 0; i < s_f.n; i++)

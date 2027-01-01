@@ -56,15 +56,6 @@ static void *vazia_para(const char *nome)
     }
 }
 
-/* -- Resident Evil Village: the first VR picture (vr_start.h) -- */
-static int vr_ligado(void) { fan_stats s; fan_get_stats(&s); return s.vr_mode; }
-#define VRS_HOLD
-#define VRS_NOW() fan_host_now_us()
-#define VRS_SLEEP(us) r_sceKernelUsleep(us)
-#define VRS_SAY fan_host_log
-#define VRS_VR() vr_ligado()
-#include "vr_start.h"
-
 /* -- quando o jogo quebra: o residente anota onde foi, e a queda segue como seria sem nos ---
  * Daqui so se escreve em g_conversa.queda: a linha que quebrou pode estar com a trava do log. */
 typedef struct { void *f; int32_t opcoes; uint32_t mascara[4]; } acao;   /* struct sigaction do FreeBSD */
@@ -82,7 +73,6 @@ static void quebrou(int sinal, const uint64_t *info, const uint64_t *ctx)
                 memcpy(g_conversa.queda_r, ctx + i, sizeof g_conversa.queda_r);
                 break;
             }
-        g_conversa.look = (uint64_t)s_vrs_ctx;
         __atomic_store_n(&g_conversa.queda, 1, __ATOMIC_RELEASE);
     }
     for (int i = 0; i < 400 && __atomic_load_n(&g_conversa.queda, __ATOMIC_ACQUIRE) != 2; i++)
@@ -205,7 +195,7 @@ static int h_sceHmd2ReprojectionEnableMirroring(const void *p)
 {
     fan_sceHmd2ReprojectionEnableMirroring(p);
 #ifdef FAN_MEDIR_CODIFICADOR
-    if (p && s_espelho_pedido)       /* {area de trabalho, imagens da TV} */
+    if (p && s_espelho_pedido && !(fan_fixes & FIX_NO_LOAN))       /* {area de trabalho, imagens da TV} */
         esp_oferecer(OF_DO_ESPELHO, ((void *const *)p)[1], OF_ESPELHO);
 #endif
     if (fan_fixes & FIX_OWN_TV)
@@ -363,14 +353,14 @@ static int h_sceHmd2ReprojectionDisableMirroring(void)
 static int h_sceHmd2ReprojectionDisableVrMode(void)
 {
     const int rc = fan_sceHmd2ReprojectionDisableVrMode();
-    vrs_again();
     esp_devolver_memoria(OF_DO_ESPELHO);
     return rc;
 }
 static int h_sceHmd2ReprojectionInitialize(void *p, const void *r)
 {
     const int rc = fan_sceHmd2ReprojectionInitialize(p, r);
-    chip_jogo_ligou(p);
+    if (!(fan_fixes & FIX_NO_LOAN))
+        chip_jogo_ligou(p);
     if (p && s_tela_extra && ((void **)p)[1])
         esp_oferecer(OF_DA_TELA, ((uint8_t **)p)[1] + s_tela_nossa, s_tela_extra);
     refazer();                       /* as bibliotecas do chip acabaram de chegar: o residente liga as funcoes */
@@ -1774,8 +1764,6 @@ __attribute__((used)) mod_cabecalho fan_cabecalho = {
     .vazias = (uint64_t)k_vazias,
     .abertura = (uint64_t)h_abertura,
     .abertura_real = (uint64_t)&r_abertura,
-    .vr_start = (uint64_t)vrs_entry,
-    .vr_start_rest = (uint64_t)&vrs_rest,
     .nimporta = sizeof k_importa / sizeof k_importa[0],
     .ntrocas = NTROCAS,
 };
