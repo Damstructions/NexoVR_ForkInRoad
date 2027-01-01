@@ -776,6 +776,24 @@ int fan_sceHmd2ReprojectionSetParam(uint32_t buffer, uint64_t frame, const void 
         }
         if (cima) {
             memcpy(q->tan2, cima + 0x48, 32);
+            if (fan_fixes & FIX_ALL_LAYERS) {    /* for the log: where each eye's piece of both eye pairs is, when it changes */
+                static uint32_t seen[2][26];
+                static int told;
+                for (int k = 0; k < 2; k++) {
+                    uint32_t w[26];
+                    memcpy(w, k ? cima : camada, sizeof w);
+                    if (memcmp(seen[k], w, sizeof w) && told < 40) {
+                        float f[8];
+                        told++;
+                        memcpy(seen[k], w, sizeof w);
+                        memcpy(f, w + 18, sizeof f);
+                        fan_host_log("layers: frame %llu, %s pair is number %u: left %ux%u at %u,%u of %ux%u, right %ux%u at %u,%u of %ux%u, "
+                                     "view %.3f %.3f %.3f %.3f / %.3f %.3f %.3f %.3f", (unsigned long long)frame, k ? "top" : "world", w[1], w[10], w[11],
+                                     w[12], w[13], w[2], w[3], w[14], w[15], w[16], w[17], w[4], w[5], (double)f[0], (double)f[1], (double)f[2],
+                                     (double)f[3], (double)f[4], (double)f[5], (double)f[6], (double)f[7]);
+                    }
+                }
+            }
             static int dito;
             if (!dito++) {          /* o que cada camada diz de si (formato do Ghost VR, ps4/agent/vr2.c) */
                 for (int c = 0; c < 2; c++) {
@@ -1298,6 +1316,30 @@ static void two_hands(const fan_controle c[2], uint64_t now)
     pthread_mutex_unlock(&lock);
 }
 
+/* Resident Evil Village takes several tries to turn left or right (William, 2027-01-01), for a reason not known yet. One log line for
+ * each push of the right stick to a side, as the game was told: how far, for how long and how straight. */
+static void stick_pushes(const fan_controle *c, uint64_t now)
+{
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static uint64_t since;
+    static int far, up, side, rest_x, rest_y, reads, said;
+    const int x = c->stick[0] - 128, y = c->stick[1] - 128, ax = x < 0 ? -x : x, ay = y < 0 ? -y : y;
+    pthread_mutex_lock(&lock);
+    if (ax > 30) {
+        if (!since) since = now, far = up = reads = 0, side = x;
+        reads++;
+        if (ax > far) far = ax;
+        if (ay > up) up = ay;
+    } else {
+        if (since && said++ < 300)
+            fan_host_log("stick: right one pushed %s, %d%% of the way, %d%% up or down, %u ms, read %d times; before it at rest at %d %d; buttons 0x%x",
+                         side < 0 ? "left" : "right", far * 100 / 127, up * 100 / 127, (unsigned)((now - since) / 1000), reads, rest_x, rest_y, c->botoes);
+        since = 0;
+        rest_x = x, rest_y = y;
+    }
+    pthread_mutex_unlock(&lock);
+}
+
 #ifdef FAN_READER
 /* Test builds only (READER=1 construir_residente.sh): where the game reads the controllers. residente/main.c turns each address
  * into the few hundred bytes of code there, to see which fields of our answer the game looks at. */
@@ -1344,6 +1386,8 @@ int fan_scePadVrControllerReadCombinedState(int esq, int dir, void *state)
     }
     const uint64_t agora_us = fan_host_now_us();
     two_hands(c, agora_us);
+    if (fan_fixes & FIX_VR_START)
+        stick_pushes(&c[1], agora_us);
     memcpy(r + 0x68, &agora_us, 8);
     const uint32_t botoes = c[0].botoes | c[1].botoes, toques = c[0].toques | c[1].toques | botoes;   /* quem aperta encosta */
     memcpy(r, &botoes, 4);

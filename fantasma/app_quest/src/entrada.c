@@ -5,6 +5,7 @@
 #include "comum.h"
 #include "nexo.h"
 #include "haptics.h"
+#include "stick_chord.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -21,6 +22,7 @@ static uint32_t s_seq;
 static uint16_t s_centrar;
 static double s_juntos, s_options, s_pedido_centro, s_tremendo[2];   /* s_pedido_centro: segura o Options pelo jogo ate aqui */
 static hap_hand s_hap[2];
+static stick_chord s_chord;
 static uint32_t s_fanq_visto;
 static int s_presente[2];
 static struct { float p[3], q[4]; double quando; int tem; } s_ultima[2];
@@ -326,6 +328,7 @@ void entrada_nova_sessao(void)
     s_segura = 0;
     s_tremendo[0] = s_tremendo[1] = 0;
     memset(s_hap, 0, sizeof s_hap);
+    memset(&s_chord, 0, sizeof s_chord);
     pthread_mutex_lock(&g_ps5.trava);
     memset(g_ps5.envios, 0, sizeof g_ps5.envios);
     memset(g_ps5.desenhos, 0, sizeof g_ps5.desenhos);
@@ -449,6 +452,17 @@ static void enviar_maos(XrSession se, XrSpace chao, XrTime xt, double t, double 
     const int dois = s_presente[0] && s_presente[1] && booleano(se, a_stick_clique, 0) && booleano(se, a_stick_clique, 1);
     s_juntos = dois ? agora : 0;
     s_options = dois || agora < s_pedido_centro ? agora + 1 : 0;
+    const int chord = stick_chord_game(g_bib.aberto);
+    stick_chord_out ch = {0};
+    if (chord) {
+        const int down[2] = {s_presente[0] && booleano(se, a_stick_clique, 0), s_presente[1] && booleano(se, a_stick_clique, 1)};
+        ch = stick_chord_step(&s_chord, agora, down);
+        if (ch.centre && !menu) {
+            LOGI("controles: recentralizar (os dois analogicos segurados)");
+            entrada_recentrar();
+        }
+    } else
+        memset(&s_chord, 0, sizeof s_chord);
     for (int m = 0; m < 2; m++) {
         uint8_t d[80] = {0};
         memcpy(d, "FANC", 4);
@@ -466,12 +480,12 @@ static void enviar_maos(XrSession se, XrSpace chao, XrTime xt, double t, double 
             if (apt > 0.5f) bt |= 2;
             if (booleano(se, a_baixo, m)) bt |= 4;
             if (booleano(se, a_cima, m)) bt |= 8;
-            if (booleano(se, a_stick_clique, m) && !s_juntos) bt |= 16;
+            if (chord ? ch.click[m] : booleano(se, a_stick_clique, m) && !s_juntos) bt |= 16;
             if (booleano(se, a_gat_toque, m)) tq |= 1;
             if (apt > 0.05f) tq |= 2;   /* o Touch nao tem toque no aperto: vale encostar */
             if (booleano(se, a_baixo_toque, m)) tq |= 4;
             if (booleano(se, a_cima_toque, m)) tq |= 8;
-            if (booleano(se, a_stick_toque, m)) tq |= 16;
+            if (booleano(se, a_stick_toque, m) && !ch.quiet) tq |= 16;
             /* Options: os dois analogicos apertados (o botao de menu abre o menu do NexoVR) */
             if (m && agora < s_options) bt |= 32;
             if (!menu) {   /* com o menu aberto, nada de botao vai para o jogo */
@@ -485,7 +499,7 @@ static void enviar_maos(XrSession se, XrSpace chao, XrTime xt, double t, double 
             const int tem_eixo = xrGetActionStateVector2f(se, &gi, &sv) == XR_SUCCESS && sv.isActive;
             s_eixo_menu[m][0] = tem_eixo ? sv.currentState.x : 0.0f;
             s_eixo_menu[m][1] = tem_eixo ? sv.currentState.y : 0.0f;
-            if (!menu && tem_eixo) {
+            if (!menu && tem_eixo && !ch.quiet) {
                 d[78] = eixo(sv.currentState.x);
                 d[79] = eixo(-sv.currentState.y);   /* como no navegador: para baixo cresce */
             }

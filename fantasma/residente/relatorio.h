@@ -30,10 +30,34 @@ static long rel_ultimo_jogo(FILE *f, long a, long b)
     return achei;
 }
 
+#ifdef FAN_READER
+/* Test builds only: the lines the tests need, also from the middle that is left out, up to `room` bytes. */
+#define REL_KEPT (48u << 10)
+static size_t rel_kept(FILE *f, long a, long b, char *out, size_t room)
+{
+    static const char *const k[] = {"stick:", "layers:", "VR start:", "cena:", "modulo: o jogo pediu para centralizar", "[fantasma] centralizado", "botoes:"};
+    static char l[4096];
+    size_t n = 0;
+    if (fseek(f, a, SEEK_SET) != 0) return 0;
+    while (ftell(f) < b && fgets(l, sizeof l, f))
+        for (size_t i = 0; i < sizeof k / sizeof k[0]; i++)
+            if (!strncmp(l, k[i], strlen(k[i]))) {
+                const size_t t = strlen(l);
+                if (n + t > room) return n;
+                memcpy(out + n, l, t);
+                n += t;
+                break;
+            }
+    return n;
+}
+#else
+#define REL_KEPT 0u
+#endif
+
 /* Tudo num pedaco so de memoria (quem chama solta). NULL = sem memoria. */
 static char *rel_juntar(const char *pasta, uint32_t *quanto)
 {
-    size_t cabe = 1 + REL_JOGO + 40;
+    size_t cabe = 1 + REL_JOGO + 40 + REL_KEPT + 80;
     for (size_t i = 0; i < REL_N; i++) cabe += k_rel[i].comeco + k_rel[i].fim + 160;
     char *b = malloc(cabe);
     if (!b) return NULL;
@@ -59,6 +83,13 @@ static char *rel_juntar(const char *pasta, uint32_t *quanto)
                 n += fread(b + n, 1, (size_t)q, f);
                 if (q == (long)REL_JOGO) n += (size_t)snprintf(b + n, 40, "\n[...]\n");
             }
+#ifdef FAN_READER
+            if (!i) {
+                n += (size_t)snprintf(b + n, 40, "\n[kept from the middle]\n");
+                n += rel_kept(f, (long)k_rel[i].comeco, fim, b + n, REL_KEPT);
+                n += (size_t)snprintf(b + n, 40, "[...]\n");
+            }
+#endif
             if (fseek(f, t - (long)k_rel[i].fim, SEEK_SET) == 0)   /* o arquivo pode crescer enquanto lemos: so ate o limite */
                 n += fread(b + n, 1, k_rel[i].fim, f);
         }
