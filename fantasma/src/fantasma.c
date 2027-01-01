@@ -254,6 +254,16 @@ void fan_campo(float k[4])
 {
     static float s[4];
     static int feito;
+    if (fan_fixes & FIX_PSVR2_VIEW) {
+        /* The numbers, and the rule that a game may count on them, are Othervisor's (bps2414, GPL-3.0-or-later, ps5/libraries/hmd2.c
+         * and stream_link.c). What the headset shows beyond this stays black. */
+        static const float psvr2[4] = {1.84177089f, 0.947190642f, 1.32898104f, 1.32898104f};
+        static int told;
+        if (!__atomic_exchange_n(&told, 1, __ATOMIC_RELAXED))
+            fan_host_log("campo dito ao jogo: the view of a PS VR2");
+        memcpy(k, psvr2, sizeof psvr2);
+        return;
+    }
     if (!feito) {
         static const float padrao[4] = {1.25f, 1.34f, 1.34f, 1.44f};
         memcpy(s, padrao, sizeof s);

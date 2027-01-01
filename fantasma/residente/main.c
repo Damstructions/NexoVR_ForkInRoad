@@ -1204,14 +1204,30 @@ static void espiar(pid_t pid)
 #define QUEDA_RECENTE 60000
 #define PARADA_RECENTE 5000                  /* o sinal 5 so conta como queda se o jogo fechar logo em seguida */
 static uint64_t s_quebrou_prazo;
+static unsigned s_crashes;
 static uint64_t s_quebrou_ms;
 /* O jogo quebrou e o modulo segura a linha (ate 4 s) para anotarmos onde foi. So le: sem ptrace. */
-/* `n` bytes of the game's memory, 32 a line, for reading the crash afterwards. Nothing when they can't be read. */
+/* Reading memory the game does not have can answer 0 and bring nothing: then what was in `v` is still there. */
+static int ler_mesmo(pid_t pid, uint64_t a, void *v, size_t n)
+{
+    uint8_t *b = v;
+    for (int vez = 0; vez < 2; vez++) {
+        const uint8_t marca = vez ? 0x5a : 0xa5;
+        memset(b, marca, n);
+        if (ler(pid, a, b, n) != 0)
+            return -1;
+        for (size_t i = 0; i < n; i++)
+            if (b[i] != marca)
+                return 0;
+    }
+    return -1;
+}
+/* `n` bytes of the game's memory, 32 a line, for reading the crash afterwards. Stops where they can't be read. */
 static void despejar(pid_t pid, const char *nome, uint64_t a, size_t n)
 {
     uint8_t v[32];
     for (size_t i = 0; a > 0x10000 && i < n; i += sizeof v) {
-        if (ler(pid, a + i, v, sizeof v) != 0)
+        if (ler_mesmo(pid, a + i, v, sizeof v) != 0)
             return;
         char h[2 * sizeof v + 1];
         for (size_t k = 0; k < sizeof v; k++)
@@ -1244,18 +1260,18 @@ static void queda(pid_t pid, const mod_cabecalho *c)
         diga("    codigo (a queda e no 25o): %s", h);
     }
     diga("    rsp 0x%llx", (unsigned long long)q.r[23]);
-    size_t tem = sizeof pilha;
-    while (tem >= 256 && ler(pid, q.r[23], pilha, tem) != 0)
-        tem /= 2;
+    size_t tem = 0;                  /* in pieces: a whole read past the top of the stack brings nothing */
+    while (tem < sizeof pilha && ler_mesmo(pid, q.r[23] + tem, (uint8_t *)pilha + tem, 256) == 0)
+        tem += 256;
     for (size_t i = 0, ditas = 0; tem >= 256 && i < tem / 8 && ditas < 40; i++)
         if (chamada(pid, pilha[i], y, sizeof y)) {
             onde(pilha[i], x, sizeof x);
             diga("    pilha +0x%zx: %s %s", i * 8, x, y);
             if (q.sinal != 5 && ditas < 4)
-                despejar(pid, "caller", pilha[i] - 96, 128);
+                despejar(pid, "caller", pilha[i] - 480, 512);
             ditas++;
         }
-    /* The game waits for us, 4 s at most: the code around the crash and what its registers point at, about 150 lines. */
+    /* The game waits for us, 4 s at most: the code around the crash and what its registers point at, about 250 lines. */
     if (q.sinal != 5) {
         despejar(pid, "code", q.r[20] - 768, 1024);
         despejar(pid, "stack", q.r[23], 512);
@@ -1268,6 +1284,7 @@ static void queda(pid_t pid, const mod_cabecalho *c)
         soltar(&s_f.l[i]);
     const uint32_t dois = 2;
     escrever(pid, c->conversa + offsetof(mod_conversa, queda), &dois, 4);
+    s_crashes += q.sinal != 5;
     s_quebrou_ms = agora_ms();
     s_quebrou_prazo = q.sinal == 5 ? PARADA_RECENTE : QUEDA_RECENTE;
 }
@@ -1766,6 +1783,16 @@ int main(void)
         free(s_m.copia);
         memset(&s_m, 0, sizeof s_m);
         s_fixes = game_fixes(titulo);
+#ifdef FAN_TRIAL
+        {
+            static char of[12];
+            if (strcmp(of, titulo))
+                s_crashes = 0;
+            snprintf(of, sizeof of, "%s", titulo);
+            s_fixes = game_fixes_trial(s_fixes, s_crashes);
+            diga("trial: this game crashed %u times since this program started", s_crashes);
+        }
+#endif
         diga("fixes for %s: 0x%x", titulo, s_fixes);
         s_opcoes = 0;
         if ((f = fopen(PASTA "/opcoes.txt", "r"))) {

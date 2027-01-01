@@ -195,7 +195,7 @@ static int h_sceHmd2ReprojectionEnableMirroring(const void *p)
 {
     fan_sceHmd2ReprojectionEnableMirroring(p);
 #ifdef FAN_MEDIR_CODIFICADOR
-    if (p && s_espelho_pedido)       /* {area de trabalho, imagens da TV} */
+    if (p && s_espelho_pedido && !(fan_fixes & FIX_NO_LOAN))       /* {area de trabalho, imagens da TV} */
         esp_oferecer(OF_DO_ESPELHO, ((void *const *)p)[1], OF_ESPELHO);
 #endif
     if (fan_fixes & FIX_OWN_TV)
@@ -218,7 +218,12 @@ static void olhar_disse(int i, const char *nome, const void *p, const void *o)
 static int h_olhar(const void *p, uint32_t *o)
 {
     olhar_disse(0, "retc+-uRMhk", p, o);
-    if (o && o[0] == 0x18)
+    if (o && o[0] == 0x18 && fan_fixes & FIX_FULL_ANSWERS) {
+        /* looking straight ahead, with nothing left from before (Othervisor, bps2414, GPL-3.0-or-later, ps5/libraries/hmd2.c) */
+        const float ahead = -1.0f;
+        memset(o + 1, 0, 0x14);
+        memcpy(o + 4, &ahead, 4);
+    } else if (o && o[0] == 0x18)
         o[1] = 1;
     return 0;
 }
@@ -354,7 +359,8 @@ static int h_sceHmd2ReprojectionDisableVrMode(void)
 static int h_sceHmd2ReprojectionInitialize(void *p, const void *r)
 {
     const int rc = fan_sceHmd2ReprojectionInitialize(p, r);
-    chip_jogo_ligou(p);
+    if (!(fan_fixes & FIX_NO_LOAN))
+        chip_jogo_ligou(p);
     if (p && s_tela_extra && ((void **)p)[1])
         esp_oferecer(OF_DA_TELA, ((uint8_t **)p)[1] + s_tela_nossa, s_tela_extra);
     refazer();                       /* as bibliotecas do chip acabaram de chegar: o residente liga as funcoes */
