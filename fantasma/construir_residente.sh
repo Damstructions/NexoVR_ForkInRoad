@@ -7,6 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 # MEDIR_COD coloca o codificador de video no modulo; sem ele o Quest nunca recebe imagem. MEDIR_COD= (vazio) tira, so para prova.
 MEDIR_COD="${MEDIR_COD-1}"
+# ALL_GAMES=1: a trial version, where every PS VR2 game gets every fix of src/game_fixes.h.
 S="${PS5_PAYLOAD_SDK:-D:/LPZ/toolchain/ps5-payload-sdk}"
 LLVM="/c/Program Files/LLVM/bin"
 W() { MSYS_NO_PATHCONV=1 wsl -d Ubuntu-24.04 -- "$@"; }
@@ -47,7 +48,7 @@ bash construir_captura.sh > /dev/null
 # e o programa dos jogos de PS VR1 tambem
 bash construir_vr1.sh > /dev/null
 for f in main pt vr1 biblioteca cabo cabo_chave cabo_ps5 tunel; do
-    "$LLVM/clang" "${COMUM[@]}" -fvisibility-nodllstorageclass=default -femulated-tls ${TV120:+-DFAN_TV120} ${READER:+-DFAN_READER} -c residente/$f.c -o $B/res_$f.o
+    "$LLVM/clang" "${COMUM[@]}" -fvisibility-nodllstorageclass=default -femulated-tls ${TV120:+-DFAN_TV120} ${READER:+-DFAN_READER} ${ALL_GAMES:+-DFAN_ALL_GAMES} -c residente/$f.c -o $B/res_$f.o
 done
 "$LLVM/ld.lld" -m elf_x86_64 -pie -T "$S/ldscripts/elf_x86_64.x" --eh-frame-hdr -z max-page-size=0x4000 \
     -mllvm -emulated-tls -L "$S/target/lib" -o build/NexoVR-PS5.elf "$S/target/lib/crt1.o" $B/res_main.o $B/res_pt.o $B/res_vr1.o $B/res_biblioteca.o $B/res_cabo.o $B/res_cabo_chave.o $B/res_cabo_ps5.o $B/res_tunel.o \

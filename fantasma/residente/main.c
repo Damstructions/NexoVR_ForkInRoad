@@ -16,6 +16,11 @@
 #include "mascara.h"
 #include "../modulo/abertura.h"
 #include "../src/game_fixes.h"
+#ifdef FAN_ALL_GAMES                         /* the trial version says so on the TV and in the log */
+#define NEXO_TRIAL " (all games)"
+#else
+#define NEXO_TRIAL ""
+#endif
 #include "porta.h"
 #include "pt.h"
 
@@ -1710,10 +1715,10 @@ int main(void)
     }
     rename(PASTA "/residente.log", PASTA "/residente_anterior.log");
     s_log = fopen(PASTA "/residente.log", "w");
-    diga("NexoVR " NEXO_VERSAO " ligado, pid %d, sistema 0x%08x", getpid(), kernel_get_fw_version());
+    diga("NexoVR " NEXO_VERSAO NEXO_TRIAL " ligado, pid %d, sistema 0x%08x", getpid(), kernel_get_fw_version());
     biblioteca_preparar();  /* a lingua do console, antes do primeiro aviso */
     ler_pc();
-    aviso(FALA("NexoVR " NEXO_VERSAO " ready. Open NexoVR on your Quest", "NexoVR " NEXO_VERSAO " pronto. Abra o NexoVR no Quest"));
+    aviso(FALA("NexoVR " NEXO_VERSAO NEXO_TRIAL " ready. Open NexoVR on your Quest", "NexoVR " NEXO_VERSAO NEXO_TRIAL " pronto. Abra o NexoVR no Quest"));
     limpar_testes();
     pthread_t ta;
     if (pthread_create(&ta, NULL, ouvir_quest, NULL) == 0)
