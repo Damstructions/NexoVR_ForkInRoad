@@ -44,7 +44,7 @@ static float s_raio = RAIO_PADRAO;       /* distancia do painel (a alca + analog
 #define C_ERRO 0xffff7a7au
 #define C_MARINHO 0xff1b2340u
 
-ajustes_t g_aj = {.p = {.nitidez = 1, .volume = 100}, .kbps = KBPS_PADRAO, .vibrar = 1, .dicas = 1, .sons = 1};
+ajustes_t g_aj = {.p = {.nitidez = 1, .volume = 100}, .kbps = KBPS_PADRAO, .vibrar = 1, .dicas = 1, .sons = 1, .gaze = 1};
 _Atomic int g_menu_aberto = 1;
 _Atomic int g_ctl_live;
 float g_stat[4];   /* video por s, cabeca ao desenho ms, ida e volta ms, Hz do Quest */
@@ -63,7 +63,7 @@ enum {
     T_VR1_MARCA, T_CURTINDO, T_LEMB1, T_LEMB2, T_APOIAR, T_AGORA_NAO, T_MENU_COMPLETO, T_FECHAR_TELA, T_CONECTANDO_TV,
     T_INICIANDO, T_ESPERA, T_SEM_IMAGEM, T_SEM_IMAGEM2, T_SEM_TV2, T_CODEC, T_MENU, T_JOGO_ABERTO, T_B_FORMA, T_CURVO,
     T_PLANO, T_Q_CAIU2, T_Q_ESPERA, T_Q_DEMORA, T_Q_DUAL, T_CABO, T_WIFI, T_TESTAR, T_TESTANDO, T_TESTE_NAO,
-    T_TESTE_JOGO, T_ATUALIZAR, T_QUAL_AUTO, T_CORES, T_NATURAL, T_VIVAS, T_SONS, T_LIGADO, T_DICAS, T_RES, T_DEBUG,
+    T_TESTE_JOGO, T_ATUALIZAR, T_QUAL_AUTO, T_CORES, T_NATURAL, T_VIVAS, T_SONS, T_LIGADO, T_DICAS, T_RES, T_DEBUG, T_GAZE, T_GAZE_NOTE,
     T_SO_Q3, T_SO_Q2, T_TROCAR, T_CLOSE_GAME, T_CLOSE_ASK, T_CLOSE_SAVE, T_BAT_BAIXA, T_RELATAR, T_RELATAR_OK, T_RELATAR_NAO, T_VR1_RECADO, T_TIPO_TODOS, T_ATUALIZANDO,
     T_GUARDAR, T_DICA1, T_DICA2, T_RECENTRADO, T_BIT_SO_CABO, T_DESLA, T_PRONTO, T_N_RECEBENDO, T_N_ATRASO, T_N_QUADROS,
     T_BATERIA_C, T_VIDEO, T_CONECTE, T_CABO_B, T_WIFI_B, T_VELOC, T_JOGOS, T_ATIVO, T_NAO_ACHOU, T_POR_OLHO_V,
@@ -158,6 +158,8 @@ static const char *const TX[N_T][2] = {   /* ingles, portugues */
     [T_LIGADO] = {"On", "Ligado"},
     [T_DICAS] = {"Tips when a game starts", "Dicas ao abrir um jogo"},
     [T_RES] = {"Resolution", "Resolução"},
+    [T_GAZE] = {"Eye tracking", "Rastreio dos olhos"},
+    [T_GAZE_NOTE] = {"The game gets where you look", "O jogo recebe para onde você olha"},
     [T_DEBUG] = {"On-screen info", "Informações na tela"},
     [T_SO_Q3] = {"This resolution needs a Quest 3", "Esta resolução precisa de um Quest 3"},
     [T_SO_Q2] = {"Only on Quest 2 or newer", "Só no Quest 2 ou mais novo"},
@@ -354,7 +356,7 @@ void ajustes_ler(const char *pasta)
         if (!strcmp(k, "som")) g_aj.p.volume = v;   /* 0 a 100 */
         if (!strcmp(k, "volume")) g_aj.p.volume = v == 0 ? 35 : v == 1 ? 60 : 100;   /* de antes: baixo, medio, alto */
         A(qual) A(kbps) A(teto_wifi) A(teto_cabo) A(vibrar) A(ambiente) A(lingua) A(sessoes) A(lembrete) A(programa)
-        A(res) A(nivel) A(teto) A(debug) A(dicas) A(sons) A(apresentou) A(bib_tipo)
+        A(res) A(nivel) A(teto) A(debug) A(dicas) A(sons) A(gaze) A(apresentou) A(bib_tipo)
         A(bib_lista) A(plano) A(pos_alt) A(pos_dist)
 #undef A
 #define C(n) if (!strcmp(k, "ctl." #n)) s_old_ctl.n = v;
@@ -393,7 +395,7 @@ void ajustes_gravar(void)
     B(nitidez) B(cores)
     fprintf(f, "som=%d\n", g_aj.p.volume);
     A(qual) A(kbps) A(teto_wifi) A(teto_cabo) A(vibrar) A(ambiente) A(lingua) A(sessoes) A(lembrete) A(programa)
-    A(res) A(nivel) A(teto) A(debug) A(dicas) A(sons) A(apresentou) A(bib_tipo)
+    A(res) A(nivel) A(teto) A(debug) A(dicas) A(sons) A(gaze) A(apresentou) A(bib_tipo)
     A(bib_lista) A(plano) A(pos_alt) A(pos_dist)
 #undef A
 #define C(n) if (s_old_ctl.n) fprintf(f, "ctl." #n "=%d\n", s_old_ctl.n);
@@ -1396,7 +1398,9 @@ static void aba_config(void)
         escolha(linha_ajuste(0, T(T_LINGUA), NULL, 1), v, 2, !pt(), 5);
     } else if (M.sec == 4) {
         escolha(linha_ajuste(0, T(T_DEBUG), NULL, 0), lig, 2, g_aj.debug, 16);
-        const float y = linha_ajuste(1, T(T_RELATAR), NULL, 1), w = tela_medir(T(T_GUARDAR), 23, 1) + 34;
+        const int eyes = entrada_has_gaze();
+        if (eyes) escolha(linha_ajuste(1, T(T_GAZE), T(T_GAZE_NOTE), 0), lig, 2, g_aj.gaze, 20);
+        const float y = linha_ajuste(1 + eyes, T(T_RELATAR), NULL, 1), w = tela_medir(T(T_GUARDAR), 23, 1) + 34;
         const int hv = hover(A_RELATAR, 0, 0);
         if (hv) tela_retangulo(1264 - w, y, w, 48, 10, C_LINHA);
         txt_meio(T(T_GUARDAR), 1247, y, 48, 23, 1, hv ? C_BRANCO : C_SUAVE, 2);
@@ -1816,6 +1820,7 @@ static void clicar(const alvo_t *a)
         case 16: g_aj.debug = v; break;
         case 17: g_aj.sons = v; break;
         case 18: g_aj.dicas = v; break;
+        case 20: g_aj.gaze = v; break;
         case 19: g_aj.bib_tipo = v; M.pagina = 0; s_mexeu_ms = agora_ms(); break;
         default: break;
         }

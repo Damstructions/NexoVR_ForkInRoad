@@ -1259,18 +1259,18 @@ static void two_hands(const fan_controle c[2], uint64_t now)
 }
 
 #ifdef FAN_READER
-/* Test builds only (READER=1 construir_residente.sh): where the game reads the controllers. residente/main.c turns each address
+/* Test builds only (READER=1 construir_residente.sh): where the game reads the controllers and the gaze. residente/main.c turns each address
  * into the few hundred bytes of code there, to see which fields of our answer the game looks at. */
 void fan_reader(const char *what, const void *back)
 {
-    static const void *seen[6];
+    static const void *seen[12];
     static uint32_t busy;
     if (__atomic_exchange_n(&busy, 1, __ATOMIC_ACQUIRE))
         return;
     int i = 0;
-    while (i < 6 && seen[i] && seen[i] != back)
+    while (i < 12 && seen[i] && seen[i] != back)
         i++;
-    if (i < 6 && !seen[i]) {
+    if (i < 12 && !seen[i]) {
         seen[i] = back;
         fan_host_log("reader of %s: 0x%llx.", what, (unsigned long long)(uintptr_t)back);
     }

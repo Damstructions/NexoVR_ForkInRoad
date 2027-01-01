@@ -54,6 +54,15 @@ static struct {
     float pos[2][3];
 } s_palms;
 
+/* where the player looks, in the head's space */
+#define GAZE_HOLD_US 300000          /* a blink: the last direction stays */
+#define GAZE_LEAVE_US 500000         /* then back to straight ahead in this time */
+static struct {
+    uint32_t seq, session;
+    uint64_t seen;
+    float dir[3];
+} s_gaze;
+
 /* A pose `us` microssegundos depois. */
 static int64_t s_prever_max = PREVER_MAX_US;
 static void prever(const float pos[3], const float q[4], const float lin[3], const float ang[3], int64_t us,
@@ -488,6 +497,51 @@ int cab_palm_at(int side, float pos[3])
     }
     pthread_mutex_unlock(&s_lock);
     return ok;
+}
+
+int cab_gaze(const uint8_t *b, size_t n, uint64_t agora)
+{
+    uint32_t seq, session;
+    float d[3];
+    if (n != CAB_BYTES || memcmp(b, "FANG", 4) != 0)
+        return 0;
+    memcpy(&seq, b + 4, 4);
+    memcpy(&session, b + 8, 4);
+    memcpy(d, b + 24, sizeof d);
+    if (!finitos(d, 3, 2.0f))
+        return 0;
+    const float len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (!(len > 0.9f && len < 1.1f) || !(d[2] < -0.05f))   /* no eye looks behind the head */
+        return 0;
+    pthread_mutex_lock(&s_lock);
+    const int ok = session && session == s.st.sessao && (s_gaze.session != session || (int32_t)(seq - s_gaze.seq) > 0);
+    if (ok) {
+        s_gaze.session = session;
+        s_gaze.seq = seq;
+        s_gaze.seen = agora;
+        for (int i = 0; i < 3; i++)
+            s_gaze.dir[i] = d[i] / len;
+    }
+    pthread_mutex_unlock(&s_lock);
+    return ok;
+}
+
+int cab_gaze_at(float dir[3])
+{
+    const uint64_t agora = fan_host_now_us();
+    float d[3] = {0, 0, -1}, k = 0;
+    pthread_mutex_lock(&s_lock);
+    if (s_gaze.session && s_gaze.session == s.st.sessao) {
+        const uint64_t age = agora > s_gaze.seen ? agora - s_gaze.seen : 0;
+        k = age <= GAZE_HOLD_US ? 1.0f : age >= GAZE_HOLD_US + GAZE_LEAVE_US ? 0.0f : 1.0f - (float)(age - GAZE_HOLD_US) / GAZE_LEAVE_US;
+        memcpy(d, s_gaze.dir, sizeof d);
+    }
+    pthread_mutex_unlock(&s_lock);
+    d[0] *= k, d[1] *= k, d[2] = d[2] * k - (1.0f - k);
+    const float len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);   /* never 0: both ends point ahead */
+    for (int i = 0; i < 3; i++)
+        dir[i] = d[i] / len;
+    return k > 0;
 }
 
 /* do lado do Quest para os bits do scePad: [lado][bit] */

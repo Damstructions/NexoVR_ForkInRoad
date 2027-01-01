@@ -81,6 +81,7 @@ typedef struct {
     int programa;             /* 1 = a compressao por programa no PS5 em vez do chip */
     int res, nivel, teto;     /* tela do app: 0 automatica, 1..4; nivel: onde a automatica parou; teto: ate onde ja se sabe que da */
     int debug, dicas, sons, apresentou;
+    int gaze;                 /* the game gets where the player looks, on a headset that follows the eyes */
     int plano, pos_alt, pos_dist;        /* menu plano em vez de curvo; altura (cm) e distancia (cm) deixadas com a alca */
     int bib_lista, bib_tipo;   /* biblioteca: 0 capas, 1 lista; 0 todos, 1 VR2, 2 VR1 */
     controller_offset_t ctl;   /* how the controllers sit in the hands, in the open game (game_offsets.h) */
@@ -103,6 +104,7 @@ extern info_t g_info;
 extern _Atomic int g_bateria;
 void som_bip(int qual);       /* som.c: 1 passar, 2 clicar, 3 pronto */
 void entrada_toque(int m, float forca);
+int entrada_has_gaze(void);   /* entrada.c: this headset follows the eyes */
 
 /* -- tv.c: a Tela do PS5 ------------------------------------------------------------------ */
 extern _Atomic int g_tv_quer;

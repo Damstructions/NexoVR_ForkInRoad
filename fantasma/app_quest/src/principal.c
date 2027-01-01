@@ -38,12 +38,12 @@ void desenho_imagem(int olho, const float p[16], const float v[9], const float a
 void desenho_placa_texto(const char *const *linhas, int n);
 void desenho_placa(const float p[16], const float v[16]);
 /* entrada.c */
-int entrada_criar(XrInstance in, XrSession se, int frame_controls);
+int entrada_criar(XrInstance in, XrSystemId sis, XrSession se, int frame_controls, int has_gaze);
 void entrada_hands_start(XrInstance in, XrSystemId sis, XrSession se, int has_source);
 void entrada_nova_sessao(void);
 void entrada_recentrar(void);
 int entrada_maos_contagem(int m);
-void entrada_quadro(XrSession se, XrSpace chao, XrTime xt, const XrPosef *cabeca, int posicao, float olhos, int foco);
+void entrada_quadro(XrSession se, XrSpace chao, XrSpace head, XrTime xt, const XrPosef *cabeca, int posicao, float olhos, int foco);
 void entrada_visao(const XrFovf fov[2]);
 void entrada_vibrar(XrSession se);
 int entrada_mira(int m, float p[3], float q[4], float *gat);
@@ -334,7 +334,7 @@ static int xr_iniciar(struct android_app *app)
     XrExtensionProperties *ex = calloc(n ? n : 1, sizeof *ex);
     for (uint32_t i = 0; i < n; i++) ex[i].type = XR_TYPE_EXTENSION_PROPERTIES;
     xrEnumerateInstanceExtensionProperties(NULL, n, &n, ex);
-    const char *pedidas[12];
+    const char *pedidas[16];
     uint32_t np = 0;
     pedidas[np++] = XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME;
     pedidas[np++] = XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME;
@@ -356,6 +356,9 @@ static int xr_iniciar(struct android_app *app)
     const int hands_source = hands && tem_extensao(ex, n, XR_EXT_HAND_TRACKING_DATA_SOURCE_EXTENSION_NAME);
     if (hands) pedidas[np++] = XR_EXT_HAND_TRACKING_EXTENSION_NAME;
     if (hands_source) pedidas[np++] = XR_EXT_HAND_TRACKING_DATA_SOURCE_EXTENSION_NAME;
+    const int gaze = tem_extensao(ex, n, XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME);
+    if (gaze) pedidas[np++] = XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME;
+    else LOGI("gaze: this headset's OpenXR has no eye tracking");
     const int tem_gles = tem_extensao(ex, n, XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME);
     free(ex);
     if (!tem_gles) {
@@ -466,7 +469,7 @@ static int xr_iniciar(struct android_app *app)
         for (uint32_t i = 0; i < X.n_hz; i++) snprintf(t + strlen(t), sizeof t - strlen(t), "%.0f ", (double)X.hz[i]);
         LOGI("OpenXR: taxas da tela: %s", t);
     }
-    entrada_criar(X.in, X.se, frame_controls);
+    entrada_criar(X.in, X.sis, X.se, frame_controls, gaze);
     if (hands) entrada_hands_start(X.in, X.sis, X.se, hands_source);
     else LOGI("hands: this headset's OpenXR has no hand tracking");
     if (desenho_iniciar() != 0) LOGW("desenho: nao iniciou; so a placa");
@@ -711,7 +714,7 @@ static void quadro(void)
             olhos = sqrtf(dx * dx + dy * dy + dz * dz);
             if (!(olhos >= 0.04f && olhos <= 0.09f)) olhos = 0.063f;
         }
-        entrada_quadro(X.se, X.chao, fs.predictedDisplayTime, &cab.pose,
+        entrada_quadro(X.se, X.chao, X.cabeca, fs.predictedDisplayTime, &cab.pose,
                        (cab.locationFlags & XR_SPACE_LOCATION_POSITION_TRACKED_BIT) != 0, olhos, X.foco);
         memcpy(cabeca_q, &cab.pose.orientation, 16);
     }
