@@ -57,12 +57,10 @@ static void *vazia_para(const char *nome)
 }
 
 /* -- Resident Evil Village: the first VR picture (vr_start.h) -- */
-static int vr_ligado(void) { fan_stats s; fan_get_stats(&s); return s.vr_mode; }
 #define VRS_HOLD
 #define VRS_NOW() fan_host_now_us()
 #define VRS_SLEEP(us) r_sceKernelUsleep(us)
 #define VRS_SAY fan_host_log
-#define VRS_VR() vr_ligado()
 #include "vr_start.h"
 
 /* -- quando o jogo quebra: o residente anota onde foi, e a queda segue como seria sem nos ---
@@ -494,8 +492,9 @@ static int dualsense(void)
     }
     return h;
 }
-#define COMUM(nome)                                                                                       \
-    static int h_##nome(uint64_t h, uint64_t b, uint64_t c, uint64_t d, uint64_t f, uint64_t g)            \
+#define COMUM(nome) COMUM_(nome, h_##nome)
+#define COMUM_(nome, f_)                                                                                   \
+    static int f_(uint64_t h, uint64_t b, uint64_t c, uint64_t d, uint64_t f, uint64_t g)            \
     {                                                                                                     \
         static int ditos;                                                                                 \
         const int falso = nosso((int)h);                                                                  \
@@ -508,7 +507,22 @@ COMUM(scePadReadState)
 COMUM(scePadRead)
 COMUM(scePadReadStateExt)
 COMUM(scePadReadExt)
-COMUM(scePadGetControllerInformation)
+COMUM_(scePadGetControllerInformation, h_pad_info)
+/* FIX_FULL_ANSWERS: asked about a Sense, it is a Sense that answers, connected, and not the DualSense, which may be off. The 28
+ * bytes are as in Othervisor (bps2414, GPL-3.0-or-later, ps5/libraries/hooks.c, pad_information). */
+static int h_scePadGetControllerInformation(uint64_t h, uint64_t b, uint64_t c, uint64_t d, uint64_t f, uint64_t g)
+{
+    if (!(fan_fixes & FIX_FULL_ANSWERS) || !nosso((int)h) || !b)
+        return h_pad_info(h, b, c, d, f, g);
+    uint8_t *const o = (uint8_t *)(uintptr_t)b;
+    memset(o, 0, 28);
+    o[8] = o[9] = 13;                    /* the sticks' dead zone */
+    o[11] = o[12] = 1;                   /* connected once, connected */
+    static int said;
+    if (!__atomic_exchange_n(&said, 1, __ATOMIC_RELAXED))
+        fan_host_log("controle: scePadGetControllerInformation 0x%x: a Sense, connected", (unsigned)h);
+    return 0;
+}
 COMUM(scePadGetExtControllerInformation)
 COMUM(scePadDeviceClassGetExtendedInformation)
 COMUM(scePadIsValidHandle)
@@ -987,8 +1001,11 @@ static int h_sceKernelWaitEqueue(void *eq, void *ev, int num, int *out, unsigned
 #define VR(h) ((h) == FAN_VO_HANDLE)
 static int h_sceVideoOutOpen(int u, int b, int i, const void *p)
 {
-    if (b == 32)
-        return fan_sceVideoOutOpen(u, b, i, p);
+    if (b == 32) {
+        const int nossa = fan_sceVideoOutOpen(u, b, i, p);
+        vrs_opened(__builtin_frame_address(0));
+        return nossa;
+    }
     const int volta = b == 0 ? esp_devolver_tv() : -1;
     if (volta >= 0) {
         fan_host_log("modulo: o jogo reabriu a TV 0x%x", volta);

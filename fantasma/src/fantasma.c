@@ -555,6 +555,8 @@ static uint8_t medir_painel(const uint8_t *painel, float ta[2][4], float re[2][4
         re[e][3] = (float)u[9] / (float)u[3];
     }
     /* +0x30, do proprio jogo: 1 = cor ja multiplicada pelo alfa, 0 = cor inteira, 2 = sem transparencia */
+    if (fan_fixes & FIX_CLEAR_PANELS && painel[0x30] == 2)
+        return 1;
     return painel[0x30] == 1 ? 1 : painel[0x30] == 0 ? 2 : 3;
 }
 
@@ -1027,6 +1029,10 @@ int fan_sceVrTracker2LocateCoordinateSystem(int qual, void *pose)
     p[1] = ((qual == 1) - (fan_coordenadas == 1)) * fan_altura_olhos;
     p[7] = 1;
     memcpy(pose, p, sizeof p);
+    if (fan_fixes & FIX_FULL_ANSWERS) {      /* which system the answer is in (Othervisor, vrtracker2.c) */
+        const uint32_t em = (uint32_t)fan_coordenadas;
+        memcpy((uint8_t *)pose + 0x0c, &em, 4);
+    }
     return 0;
 }
 /* Quem joga sentado nao tem contorno: o erro que o proprio sistema usa para isso (codigo do Othervisor, bps2414,
@@ -1062,6 +1068,10 @@ static void rastreio(uint8_t *r, int32_t handle, uint32_t vale, uint64_t time)
     memcpy(r, &handle, 4);
     memcpy(r + 0x04, &vale, 4);
     memcpy(r + 0x0c, &vale, 4);
+    if (fan_fixes & FIX_FULL_ANSWERS && vale) {   /* 0xc is which system the answer is in (Othervisor, vrtracker2.c) */
+        const uint32_t em = (uint32_t)fan_coordenadas;
+        memcpy(r + 0x0c, &em, 4);
+    }
     memcpy(r + 0x10, &time, 8);
     memcpy(r + 0x18, &vale, 4);
     const uint32_t qualidade = vale ? 9 : 0;
@@ -1357,8 +1367,14 @@ int fan_scePadVrControllerGetDeviceInformation(int handle, void *info)
     fan_controle c;
     fan_controle_at(lado, 0, &c);
     uint8_t *b = info;
-    memset(b, 0, 8);
+    const int whole = (fan_fixes & FIX_FULL_ANSWERS) != 0;
+    memset(b, 0, whole ? 32 : 8);
     b[7] = c.conectado != 0;
+    if (whole) {                     /* as in Othervisor (ps5/libraries/hooks.c): which hand, the stick's dead zone, and 6, 1 as well */
+        b[0] = (uint8_t)(lado + 1);
+        b[4] = 13;
+        b[6] = b[7];
+    }
     return 0;
 }
 

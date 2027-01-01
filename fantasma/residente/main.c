@@ -629,12 +629,13 @@ static void vr_start(pid_t pid)
 {
     const mod_cabecalho *c = (const mod_cabecalho *)(s_m.copia + s_m.cabecalho);
     uint64_t base = 0;
-    uint8_t f[0x80], call = 0;
+    uint8_t f[0x80], w[VRS_OPENED - VRS_SWITCH], call = 0;
     s_vrs_game = 0;
     if (!(s_fixes & FIX_VR_START) || cada_biblioteca(pid, achar_eboot, &base) != 1 || !base)
         return;
-    const uint64_t back[2] = {base + VRS_LOCKING, base + VRS_BEGIN};
-    if (ler(pid, base + VRS_FUNCTION, f, sizeof f) != 0 || !vrs_same(f) || ler(pid, back[0] - 5, &call, 1) != 0 || call != 0xe8) {
+    const uint64_t back[3] = {base + VRS_LOCKING, base + VRS_BEGIN, base + VRS_OPENED};
+    if (ler(pid, base + VRS_FUNCTION, f, sizeof f) != 0 || !vrs_same(f) || ler(pid, back[0] - 5, &call, 1) != 0 || call != 0xe8 ||
+        ler(pid, base + VRS_SWITCH, w, sizeof w) != 0 || !vrs_same_switch(w)) {
         diga("VR start: another version of the game, left alone");
         return;
     }
@@ -642,25 +643,6 @@ static void vr_start(pid_t pid)
         s_vrs_game = base;
     diga("VR start: the version we know; its code is not changed");
 }
-#ifdef FAN_TRIAL
-static void despejar(pid_t pid, const char *nome, uint64_t a, size_t n);
-/* Who turns "VR is on" on in Village's renderer: the code around each write to +0xaf8, for the crash record. */
-static void vr_start_writers(pid_t pid, uint64_t base)
-{
-    static uint8_t b[0x10000 + 16];
-    int said = 0;
-    for (uint64_t a = base + 0x7340000; a < base + 0x7420000 && said < 6; a += 0x10000) {
-        if (ler(pid, a, b, sizeof b) != 0)
-            continue;
-        for (size_t i = 0; i < 0x10000 && said < 6; i++)
-            if ((b[i] == 0xc6 || b[i] == 0x88) && (b[i + 1] & 0xc0) == 0x80 && b[i + 2] == 0xf8 && b[i + 3] == 0x0a && !b[i + 4] && !b[i + 5]) {
-                diga("    writes +0xaf8: eboot.bin+0x%llx", (unsigned long long)(a + i - base));
-                despejar(pid, "writer", a + i - 1024, 1536);
-                said++;
-            }
-    }
-}
-#endif
 
 static int colocar(pid_t pid)
 {
@@ -1248,7 +1230,6 @@ static void espiar(pid_t pid)
 #define QUEDA_RECENTE 60000
 #define PARADA_RECENTE 5000                  /* o sinal 5 so conta como queda se o jogo fechar logo em seguida */
 static uint64_t s_quebrou_prazo;
-static unsigned s_crashes;
 static uint64_t s_quebrou_ms;
 static uint64_t s_abriu_ms;
 static int s_closed_early;                   /* a game with FIX_VR_START closed right after opening, with no crash record: its next start goes without it */
@@ -1327,10 +1308,6 @@ static void queda(pid_t pid, const mod_cabecalho *c)
         uint64_t look = 0;
         if (s_fixes & FIX_VR_START && ler(pid, c->conversa + offsetof(mod_conversa, look), &look, 8) == 0 && look) {
             despejar(pid, "renderer", look + 0x5c0, VRS_SIZE - 0x5c0);
-#ifdef FAN_TRIAL
-            if (s_vrs_game)
-                vr_start_writers(pid, s_vrs_game);
-#endif
         }
     }
     espiar(pid);
@@ -1338,7 +1315,6 @@ static void queda(pid_t pid, const mod_cabecalho *c)
         soltar(&s_f.l[i]);
     const uint32_t dois = 2;
     escrever(pid, c->conversa + offsetof(mod_conversa, queda), &dois, 4);
-    s_crashes += q.sinal != 5;
     s_quebrou_ms = agora_ms();
     s_quebrou_prazo = q.sinal == 5 ? PARADA_RECENTE : QUEDA_RECENTE;
 }
@@ -1842,16 +1818,6 @@ int main(void)
         free(s_m.copia);
         memset(&s_m, 0, sizeof s_m);
         s_fixes = game_fixes(titulo);
-#ifdef FAN_TRIAL
-        {
-            static char of[12];
-            if (strcmp(of, titulo))
-                s_crashes = 0;
-            snprintf(of, sizeof of, "%s", titulo);
-            s_fixes = game_fixes_trial(s_fixes, s_crashes);
-            diga("trial: this game crashed %u times since this program started", s_crashes);
-        }
-#endif
         if (s_closed_early)
             s_fixes &= ~FIX_VR_START;
         diga("fixes for %s: 0x%x", titulo, s_fixes);

@@ -21,7 +21,7 @@ OBJ=()
 for f in modulo/mini modulo/modulo modulo/espelho src/fantasma src/cabeca src/cabeca_rede; do
     o=$B/$(basename $f).o; OBJ+=($o)
     "$LLVM/clang" "${COMUM[@]}" -fPIC -ffreestanding -fno-builtin -mno-red-zone -fvisibility=hidden \
-        -fvisibility-nodllstorageclass=hidden -DCAB_SEM_ARQUIVO ${MEDIR_COD:+-DFAN_MEDIR_CODIFICADOR} ${TV120:+-DFAN_TV120} ${LOUSA2:+-DFAN_LOUSA2} ${READER:+-DFAN_READER} ${TRIAL:+-DFAN_TRIAL} -c $f.c -o $o
+        -fvisibility-nodllstorageclass=hidden -DCAB_SEM_ARQUIVO ${MEDIR_COD:+-DFAN_MEDIR_CODIFICADOR} ${TV120:+-DFAN_TV120} ${LOUSA2:+-DFAN_LOUSA2} ${READER:+-DFAN_READER} -c $f.c -o $o
 done
 # Prova do codificador por software (minih264): defines proprios (SSE, sem asserts, 1 thread, sem SVC).
 # Libc minima (memcpy/memset/memmove) vem do mini.c. So entra quando MEDIR_COD=1.
@@ -47,7 +47,7 @@ bash construir_captura.sh > /dev/null
 # e o programa dos jogos de PS VR1 tambem
 bash construir_vr1.sh > /dev/null
 for f in main pt vr1 biblioteca cabo cabo_chave cabo_ps5 tunel; do
-    "$LLVM/clang" "${COMUM[@]}" -fvisibility-nodllstorageclass=default -femulated-tls ${TV120:+-DFAN_TV120} ${READER:+-DFAN_READER} ${TRIAL:+-DFAN_TRIAL} -c residente/$f.c -o $B/res_$f.o
+    "$LLVM/clang" "${COMUM[@]}" -fvisibility-nodllstorageclass=default -femulated-tls ${TV120:+-DFAN_TV120} ${READER:+-DFAN_READER} -c residente/$f.c -o $B/res_$f.o
 done
 "$LLVM/ld.lld" -m elf_x86_64 -pie -T "$S/ldscripts/elf_x86_64.x" --eh-frame-hdr -z max-page-size=0x4000 \
     -mllvm -emulated-tls -L "$S/target/lib" -o build/NexoVR-PS5.elf "$S/target/lib/crt1.o" $B/res_main.o $B/res_pt.o $B/res_vr1.o $B/res_biblioteca.o $B/res_cabo.o $B/res_cabo_chave.o $B/res_cabo_ps5.o $B/res_tunel.o \

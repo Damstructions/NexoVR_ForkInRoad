@@ -8,7 +8,6 @@
 #include <unistd.h>
 #include "../src/game_fixes.h"
 static uint64_t now_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000u + (uint64_t)t.tv_nsec / 1000; }
-static int s_vr = 1;
 static int s_self, s_thread;
 static void *self(void) { s_self++; return &s_thread; }
 __attribute__((used, visibility("hidden"))) void *(*r_scePthreadSelf)(void) = self;
@@ -16,7 +15,6 @@ __attribute__((used, visibility("hidden"))) void *(*r_scePthreadSelf)(void) = se
 #define VRS_NOW() now_us()
 #define VRS_SLEEP(us) usleep(us)
 #define VRS_SAY(...) (printf(__VA_ARGS__), putchar('\n'))
-#define VRS_VR() s_vr
 #include "../modulo/vr_start.h"
 
 static int s_bad;
@@ -38,7 +36,6 @@ static void garbage(void)
     for (size_t i = 0; i < sizeof s_ctx; i++)
         s_ctx[i] = (uint8_t)(i * 37 >> 3);
     put64(0x770, 0x66);
-    put32(VRS_LOCK, 0);
     s_ctx[VRS_ON] = 1;
 }
 static void pictures(size_t o)
@@ -59,11 +56,9 @@ static int s_what, s_delay;
 static void *fill(void *x)
 {
     usleep((unsigned)s_delay);
-    if (s_what & 8) s_ctx[VRS_ON] = 1, usleep(20000);
     if (s_what & 1) pictures(0x5d8);
     if (s_what & 2) pictures(0x780);
     if (s_what & 4) usleep(20000), eyes(0xf78), eyes(0x1070);
-    put32(VRS_LOCK, 0);
     return x;
 }
 /* the imitation, built like the game's: a function that keeps the lock's address at +0x40 of its frame and calls the lock, and
@@ -87,8 +82,64 @@ static uint32_t run(int what, int delay)
     pthread_join(t, NULL);
     return ms;
 }
+/* the imitation of the function that turns VR on: it writes it, keeps the renderer at +0x40 of its frame and opens the screen */
+extern const char game_opened[], game_opened_else[];
+void game_vr_on(uint8_t *ctx);
+void game_opens_else(uint8_t *ctx);
+__attribute__((used, visibility("hidden"))) int screen_open(int u, int b, int i, const void *p)
+{
+    (void)u, (void)b, (void)i, (void)p;
+    vrs_opened(__builtin_frame_address(0));
+    return 7;
+}
+#define SWITCH(name, label) ".globl " #name "\n" #name ":\n  push %rbp\n  mov %rsp, %rbp\n  push %rbx\n  and $-32, %rsp\n  sub $0x80, %rsp\n" \
+    "  movb $1, 0xaf8(%rdi)\n  movl $3, 0xafc(%rdi)\n  mov %rdi, 0x40(%rsp)\n  call screen_open\n" #label ":\n  mov -8(%rbp), %rbx\n  leave\n  ret\n"
+__asm__(".text\n" SWITCH(game_vr_on, game_opened) SWITCH(game_opens_else, game_opened_else));
+
+/* the drawing thread: picture after picture. Each has to be of one kind from its start to its end, and VR only with everything there. */
+static volatile int s_stop, s_torn, s_early, s_vr_pictures, s_flat;
+static void *draw(void *x)
+{
+    while (!s_stop) {
+        game_picture(s_ctx, 21);
+        const int vr = s_ctx[VRS_ON];
+        s_early += vr && vrs_missing(s_ctx);
+        for (int i = 0; i < 8; i++)
+            usleep(1000), s_torn += s_ctx[VRS_ON] != vr;
+        *(vr ? &s_vr_pictures : &s_flat) += 1;
+    }
+    return x;
+}
+static void turn_on(int after)
+{
+    pthread_t t;
+    garbage(), s_ctx[VRS_ON] = 0;
+    s_stop = s_torn = s_early = s_vr_pictures = s_flat = 0;
+    vrs_start();
+    pthread_create(&t, NULL, draw, NULL);
+    usleep((unsigned)after);
+    game_vr_on(s_ctx);
+    s_what = 7, s_delay = 20000;
+    fill(NULL);
+    usleep(80000);
+    s_stop = 1;
+    pthread_join(t, NULL);
+    /* seen for an instant while the game's own "on" stands before the call: the two instructions in between */
+    OK(s_torn <= 1 && !s_early && s_vr_pictures > 2 && s_ctx[VRS_ON] == 1 && !vrs_armed && s_vrs_gate == VRS_NOBODY);
+}
+/* eboot+0x7352a1a, from the log of 2027-01-01 */
+static const uint8_t k_switch[VRS_OPENED - VRS_SWITCH] = {
+    0x40,0x88,0xb7,0xf8,0x0a,0,0,0xc7,0x87,0xfc,0x0a,0,0,3,0,0,0,0x48,0x89,0x7c,0x24,0x40,0x40,0x84,0xf6,0x0f,0x84,0xc4,0x11,0,0,0xbf,
+    0xff,0,0,0,0xbe,0x20,0,0,0,0x48,0xbb,0x32,0,0,0,0x2e,0x0f,0,0,0x31,0xd2,0x31,0xc9,0xe8,0x5a,0x7f,0x7f,0x02};
+
 int main(void)
 {
+    OK(vrs_same_switch(k_switch));
+    for (size_t i = 0; i < 7; i++) {
+        uint8_t c[sizeof k_switch];
+        memcpy(c, k_switch, sizeof c), c[i] ^= 1;
+        OK(!vrs_same_switch(c));
+    }
     OK(vrs_same(k_game));
     for (size_t i = 0; i < 17; i++) {
         uint8_t c[0x80];
@@ -112,9 +163,16 @@ int main(void)
     vrs_start();
     s_ctx[VRS_ON] = 0;
     OK(run(0, 0) < 20);                               /* flat play: nothing waits */
-    garbage(), s_ctx[VRS_ON] = 0, put32(VRS_LOCK, 1);
-    ms = run(8 | 7, 50000);                           /* VR comes on while another thread has the renderer */
-    OK(ms >= 90 + 30 && vrs_missing(s_ctx) == 0);
+    vrs_end();
+    for (int i = 0; i < 12; i++)                      /* VR comes on at any point of a picture (the second run of 2027-01-01) */
+        vrs_back[2] = (uint64_t)(uintptr_t)game_opened, turn_on(20000 + 700 * i);
+    garbage(), s_ctx[VRS_ON] = 0;
+    uint64_t t0 = now_us();                           /* nobody draws: a short wait, and it is on */
+    game_vr_on(s_ctx);
+    OK(now_us() - t0 >= VRS_MEET_US && now_us() - t0 < 2 * VRS_MEET_US && s_ctx[VRS_ON] == 1 && vrs_armed);
+    vrs_end(), t0 = now_us();                         /* another caller, or another version: nothing */
+    game_opens_else(s_ctx);
+    OK(now_us() - t0 < 20000 && !vrs_armed && s_ctx[VRS_ON] == 1);
     vrs_start(), garbage();
     ms = run(3, 1000);                                /* no eye tables: a shorter wait */
     OK(ms >= 700 && ms < 1200);
@@ -125,8 +183,6 @@ int main(void)
 
     OK(game_fixes("PPSA01556") & FIX_VR_START);
     OK(!(game_fixes("PPSA07411") & FIX_VR_START) && !game_fixes("PPSA00000"));
-    OK(game_fixes_trial(game_fixes("PPSA01556"), 1) & FIX_VR_START && !(game_fixes_trial(game_fixes("PPSA01556"), 1) & FIX_OWN_TV));
-    OK(game_fixes_trial(game_fixes("PPSA07411"), 1) == game_fixes("PPSA07411"));
     printf("vr_start: %s\n", s_bad ? "FAILED" : "ok");
     return s_bad != 0;
 }
