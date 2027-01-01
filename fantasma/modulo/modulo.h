@@ -33,6 +33,7 @@
 #define REAIS(X)                                                                                              \
     X(kernel, uint64_t, sceKernelGetProcessTime, (void))                                                      \
     X(kernel, int, sceKernelUsleep, (unsigned))                                                               \
+    X(kernel, void *, scePthreadSelf, (void))                                                                 \
     X(kernel, int, sceKernelQueryMemoryProtection, (void *, void **, void **, int *))                         \
     X(kernel, int, sceKernelAllocateDirectMemory, (int64_t, int64_t, size_t, size_t, int, int64_t *))         \
     X(kernel, int, sceKernelMapDirectMemory, (void **, size_t, int, int, int64_t, size_t))                    \

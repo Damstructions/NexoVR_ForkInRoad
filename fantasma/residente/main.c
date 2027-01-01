@@ -15,6 +15,7 @@
 #include "saltos.h"
 #include "mascara.h"
 #include "../modulo/abertura.h"
+#include "../modulo/vr_start.h"
 #include "../src/game_fixes.h"
 #include "porta.h"
 #include "pt.h"
@@ -60,6 +61,7 @@ static int s_falta_arquivo;                  /* o jogo aberto nao achou um arqui
 static uint32_t s_pc;
 static car_modulo s_m;
 static uint32_t s_opcoes;                    /* chaves de teste, MOD_OP_* */
+static uint64_t s_vrs_game;                  /* vr_start.h: where the game it is for was loaded; 0 = not this game */
 static uint32_t s_fixes;                     /* what the open game gets, src/game_fixes.h */
 
 static uint64_t agora_ms(void)
@@ -498,6 +500,9 @@ static int passada(pid_t pid, int contar)
         }
         if (s_opcoes & MOD_OP_SEM_SOM && t && strstr(car_na_copia(&s_m, t->nome), "sceAudioOut"))
             continue;
+        const int self = t && !strcmp(car_na_copia(&s_m, t->nome), "scePthreadSelf");
+        if (self && (!s_vrs_game || g->base != s_vrs_game))
+            continue;                /* every game calls it, all the time: only Village's own program needs ours */
         if (ler(pid, g->vaga, &atual, 8) != 0) {
             erros++;
             continue;
@@ -522,7 +527,7 @@ static int passada(pid_t pid, int contar)
             escrever(pid, c->conversa + offsetof(mod_conversa, tem_espelho), &sim, 4);
         }
         trocadas++;
-        religadas += endireitar(pid, g, t ? (char *)car_na_copia(&s_m, t->nome) : g->nid);
+        religadas += self ? 0 : endireitar(pid, g, t ? (char *)car_na_copia(&s_m, t->nome) : g->nid);
         diga("troca: %s em 0x%llx", t ? (char *)car_na_copia(&s_m, t->nome) : g->nid, (unsigned long long)g->vaga);
     }
     if (contar || trocadas || erros)
@@ -619,6 +624,44 @@ static void abertura(pid_t pid)
     diga("abertura: logos do Horizon %s (retorno %d)", depois == c->abertura ? "ligados" : "NAO ligados", rc);
 }
 
+/* Resident Evil Village (modulo/vr_start.h): is it the version we know? The game's code is only read. */
+static void vr_start(pid_t pid)
+{
+    const mod_cabecalho *c = (const mod_cabecalho *)(s_m.copia + s_m.cabecalho);
+    uint64_t base = 0;
+    uint8_t f[0x80], call = 0;
+    s_vrs_game = 0;
+    if (!(s_fixes & FIX_VR_START) || cada_biblioteca(pid, achar_eboot, &base) != 1 || !base)
+        return;
+    const uint64_t back[2] = {base + VRS_LOCKING, base + VRS_BEGIN};
+    if (ler(pid, base + VRS_FUNCTION, f, sizeof f) != 0 || !vrs_same(f) || ler(pid, back[0] - 5, &call, 1) != 0 || call != 0xe8) {
+        diga("VR start: another version of the game, left alone");
+        return;
+    }
+    if (escrever(pid, c->vr_start, back, sizeof back) == 0)
+        s_vrs_game = base;
+    diga("VR start: the version we know; its code is not changed");
+}
+#ifdef FAN_TRIAL
+static void despejar(pid_t pid, const char *nome, uint64_t a, size_t n);
+/* Who turns "VR is on" on in Village's renderer: the code around each write to +0xaf8, for the crash record. */
+static void vr_start_writers(pid_t pid, uint64_t base)
+{
+    static uint8_t b[0x10000 + 16];
+    int said = 0;
+    for (uint64_t a = base + 0x7340000; a < base + 0x7420000 && said < 6; a += 0x10000) {
+        if (ler(pid, a, b, sizeof b) != 0)
+            continue;
+        for (size_t i = 0; i < 0x10000 && said < 6; i++)
+            if ((b[i] == 0xc6 || b[i] == 0x88) && (b[i + 1] & 0xc0) == 0x80 && b[i + 2] == 0xf8 && b[i + 3] == 0x0a && !b[i + 4] && !b[i + 5]) {
+                diga("    writes +0xaf8: eboot.bin+0x%llx", (unsigned long long)(a + i - base));
+                despejar(pid, "writer", a + i - 1024, 1536);
+                said++;
+            }
+    }
+}
+#endif
+
 static int colocar(pid_t pid)
 {
     const size_t tam = car_tamanho(modulo_elf);
@@ -707,6 +750,7 @@ static int colocar(pid_t pid)
         cada_biblioteca(pid, olhar, NULL);
         return 0;
     }
+    vr_start(pid);
     if (passada(pid, 1) < 0 || !s_t.eboot)
         return -1;
     if (s_caixa)
@@ -1206,6 +1250,8 @@ static void espiar(pid_t pid)
 static uint64_t s_quebrou_prazo;
 static unsigned s_crashes;
 static uint64_t s_quebrou_ms;
+static uint64_t s_abriu_ms;
+static int s_closed_early;                   /* a game with FIX_VR_START closed right after opening, with no crash record: its next start goes without it */
 /* O jogo quebrou e o modulo segura a linha (ate 4 s) para anotarmos onde foi. So le: sem ptrace. */
 /* Reading memory the game does not have can answer 0 and bring nothing: then what was in `v` is still there. */
 static int ler_mesmo(pid_t pid, uint64_t a, void *v, size_t n)
@@ -1278,6 +1324,14 @@ static void queda(pid_t pid, const mod_cabecalho *c)
         for (int i = 1; i < 16; i++)
             if (i != 9)
                 despejar(pid, k[i], q.r[i], i >= 12 || i == 8 ? 256 : 64);
+        uint64_t look = 0;
+        if (s_fixes & FIX_VR_START && ler(pid, c->conversa + offsetof(mod_conversa, look), &look, 8) == 0 && look) {
+            despejar(pid, "renderer", look + 0x5c0, VRS_SIZE - 0x5c0);
+#ifdef FAN_TRIAL
+            if (s_vrs_game)
+                vr_start_writers(pid, s_vrs_game);
+#endif
+        }
     }
     espiar(pid);
     for (int i = 0; i < s_f.n; i++)
@@ -1364,6 +1418,7 @@ static void servir(pid_t pid, intptr_t proc)
     const mod_cabecalho *c = (const mod_cabecalho *)(s_m.copia + s_m.cabecalho);
     uint64_t lido = 0;
     s_quebrou_ms = 0;
+    s_abriu_ms = agora_ms();
     for (unsigned i = 0;; i++) {
         if (kill(pid, 0) != 0 || kernel_get_proc(pid) != proc)
             break;
@@ -1417,6 +1472,10 @@ static void servir(pid_t pid, intptr_t proc)
             return;
         }
         usleep(5000);
+    }
+    if (s_fixes & FIX_VR_START && !s_quebrou_ms && agora_ms() - s_abriu_ms < 15000) {
+        s_closed_early = 1;
+        diga("VR start: closed right after opening, so it stays off from now on");
     }
     diga("o jogo fechou");
     if (s_quebrou_ms && agora_ms() - s_quebrou_ms < s_quebrou_prazo) {
@@ -1793,6 +1852,8 @@ int main(void)
             diga("trial: this game crashed %u times since this program started", s_crashes);
         }
 #endif
+        if (s_closed_early)
+            s_fixes &= ~FIX_VR_START;
         diga("fixes for %s: 0x%x", titulo, s_fixes);
         s_opcoes = 0;
         if ((f = fopen(PASTA "/opcoes.txt", "r"))) {
