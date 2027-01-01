@@ -12,12 +12,18 @@
 #define FIX_EVERY_CENTRE 2u          /* every centre request of the game counts, and the head leaves the old centre at once */
 #define FIX_ALL_LAYERS   8u          /* every layer of the picture is drawn: up to 8 registered, all the flat panels, in the game's order */
 #define FIX_PAD_HAPTICS  16u         /* the controllers' detailed vibration, which the game plays as a sound: strength and frequency (pad_haptics.h) */
+#define FIX_OWN_TV       32u         /* the system's TV picture of VR is refused, as it does not run here: the game keeps drawing the TV itself */
+#define FIX_FULL_ANSWERS 64u         /* the headset and tracker answers filled to the end, as a PS VR2 gives them, with nothing left from before */
 #define FIX_HAND_MOTION  4u          /* the hands' speed and acceleration where the game reads them (pump, stab, throw) */
 
 typedef struct { char title[10]; uint32_t fixes; } game_fixes_t;
 static const game_fixes_t k_game_fixes[] = {
     {"PPSA07411", FIX_FLAT_SCENES | FIX_EVERY_CENTRE | FIX_HAND_MOTION | FIX_ALL_LAYERS | FIX_PAD_HAPTICS},   /* Resident Evil 4, Americas: the one tested */
     {"PPSA07412", FIX_FLAT_SCENES | FIX_EVERY_CENTRE | FIX_HAND_MOTION | FIX_ALL_LAYERS | FIX_PAD_HAPTICS},   /* Resident Evil 4, Europe: the same game */
+    /* Resident Evil Village, Americas. It closed when VR started, writing to a picture target that did not exist (log of 2027-01-01).
+     * OWN_TV and FULL_ANSWERS are what Othervisor (bps2414), where this game plays, answers differently from us. The other two: its
+     * pictures have the layers of Resident Evil 4 (5 layers; films as one flat 0x12). Still to be confirmed on a console. */
+    {"PPSA01556", FIX_OWN_TV | FIX_FULL_ANSWERS | FIX_FLAT_SCENES | FIX_ALL_LAYERS},
 };
 
 static inline uint32_t game_fixes(const char *title)

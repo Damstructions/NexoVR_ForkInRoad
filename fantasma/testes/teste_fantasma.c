@@ -37,6 +37,28 @@ int main(void)
     CHECK(fan_sceVideoOutRegisterBuffers2(vh, 0, 0, bufs, 3, NULL, 0x10, NULL) == 0);
     CHECK(fan_sceHmd2ReprojectionSetRenderConfig(1, 0, 0) == 0);
     CHECK(fan_sceHmd2ReprojectionSetRenderConfig(0, 0, 0) != 0);
+    {   /* Resident Evil Village: answers filled to the end, nothing past them; every other game as before */
+        uint32_t ask[18] = {0x48}, need[9];
+        uint8_t g3[0x30] = {0x30}, r3[0x200];
+        const uint64_t tag = 0x1122334455ull;
+        memcpy(g3 + 0x20, &tag, 8);
+        CHECK(!(game_fixes("PPSA07411") & (FIX_OWN_TV | FIX_FULL_ANSWERS)) && !game_fixes("PPSA00000"));
+        for (int on = 1; on >= 0; on--) {
+            fan_fixes = on ? game_fixes("PPSA01556") : 0;
+            memset(need, 0xAA, sizeof need);
+            CHECK(fan_sceVrTracker2QueryMemory(ask, need) == 0 && need[1] == (on ? 32u : 1u) << 20 && need[2] == 0x10000);
+            CHECK(need[0] == (on ? 32 : 0xAAAAAAAA) && need[7] == (on ? 0 : 0xAAAAAAAA) && need[8] == 0xAAAAAAAA);
+            memset(info, 0xAA, sizeof info);
+            CHECK(fan_sceHmd2GetDeviceInformation(info) == 0 && *(int32_t *)(info + 4) == on && info[28] == 0xAA);
+            const int who[2] = {hmd, 0x0e030000};
+            for (int i = 0; i < 2; i++) {
+                memcpy(g3 + 4, &who[i], 4);
+                memset(r3, 0xAA, sizeof r3);
+                CHECK(fan_sceVrTracker2GetResult(g3, r3) == 0 && r3[0x1a8] == 0xAA);
+                CHECK(r3[0x1a7] == (on || !i ? 0 : 0xAA) && (*(uint64_t *)(r3 + 0x58) == tag) == on);
+            }
+        }
+    }
 
     /* 10 minutos no ritmo do app (intervalos de 16667 us com tremida) */
     uint64_t last_t = 0, next = now;

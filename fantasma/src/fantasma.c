@@ -196,11 +196,12 @@ static int refuse(const char *what)
 int fan_sceHmd2Initialize(const void *param) { (void)param; FIRST("Hmd2Initialize"); return 0; }
 int fan_sceHmd2Terminate(void) { FIRST("Hmd2Terminate"); return 0; }
 
+static int s_user = 0x10000000;      /* who wears the headset: the console's first user until the game says */
 int fan_sceHmd2Open(int user_id, int type, int index, const void *param)
 {
     (void)param;
     FIRST("Hmd2Open tipo %d indice %d", type, index);
-    (void)user_id;
+    s_user = user_id;
     return FAN_HMD_HANDLE;
 }
 
@@ -226,6 +227,8 @@ int fan_sceHmd2GetDeviceInformation(void *info)
     const uint32_t tela[3] = {4000, 2040, 0x104015b3u};
     memset(b, 0, 28);
     memcpy(b + 8, tela, sizeof tela);
+    if (fan_fixes & FIX_FULL_ANSWERS)
+        memcpy(b + 4, &s_user, 4);
     b[20] = 1;                       /* na cabeca */
     b[21] = 63;                      /* distancia entre os olhos, mm */
     const float imagem = 2.0f;       /* a que distancia a imagem aparece, m */
@@ -951,6 +954,16 @@ int fan_sceVrTracker2QueryMemory(const void *param, void *out)
     if (!out)
         return refuse("QueryMemory: ponteiro nulo");
     uint32_t *o = out;
+    if (fan_fixes & FIX_FULL_ANSWERS) {
+        /* the whole answer and the sizes of a PS VR2, from Othervisor (bps2414, GPL-3.0-or-later, ps5/libraries/vrtracker2.c) */
+        const uint32_t mode = param ? ((const uint32_t *)param)[1] : 0;
+        memset(o, 0, 32);
+        o[0] = 32;
+        o[1] = (mode == 1000 ? 7u : mode == 1001 ? 3u : 32u) << 20;
+        o[2] = 0x10000;
+        fan_host_log("[falso] VrTracker2QueryMemory: mode %u, %u MiB", mode, o[1] >> 20);
+        return 0;
+    }
     o[1] = 1u << 20;
     o[2] = 0x10000;
     return 0;
@@ -1084,7 +1097,7 @@ int fan_sceVrTracker2GetResult(const void *param, void *result)
         /* 0xa0: o menor espaco que um app reserva para um controle. The longer request (0x30) has the longer answer, as for the
          * head below: past 0xa0 the game used to read whatever was in its memory. The two instants at 0xa0 and 0xa8 are from
          * Othervisor, by bps2414 (GPL-3.0-or-later, ps5/libraries/vrtracker2.c). */
-        const int whole = (fan_fixes & FIX_HAND_MOTION) != 0;
+        const int whole = (fan_fixes & (FIX_HAND_MOTION | FIX_FULL_ANSWERS)) != 0;
         memset(r, 0, whole && size == 0x30 ? 0x1a8 : 0xa0);
         rastreio(r, handle, c.conectado && c.rastreado, time);
         memcpy(r + 0x60, c.pos, 12);
@@ -1096,6 +1109,8 @@ int fan_sceVrTracker2GetResult(const void *param, void *result)
         const uint32_t speeds = c.conectado && c.rastreado ? 3 : 0;
         if (whole) {
             memcpy(r + 0x54, &speeds, 4);
+        }
+        if (fan_fixes & FIX_HAND_MOTION) {
             /* Where a game reads how the hand moves: speed at 0x24, acceleration at 0x30, turning speed at 0x3c, turning acceleration
              * at 0x48 (left at 0: no game seen reading it). Resident Evil 4 copies the first three into its own controller state and
              * never looks at 0x80 and 0x90, so a pump, a stab or a throw had a speed of 0. The order is that of PS VR's own result
@@ -1158,6 +1173,11 @@ int fan_sceVrTracker2GetResult(const void *param, void *result)
     memcpy(r + 0xb0, p.eye_quat[0], 16);
     memcpy(r + 0xe0, p.eye_pos[1], 12);
     memcpy(r + 0xf0, p.eye_quat[1], 16);
+    if (inteira && fan_fixes & FIX_FULL_ANSWERS) {   /* as for the controllers above: the speeds are good, and the game's own number */
+        const uint32_t speeds = 3;
+        memcpy(r + 0x54, &speeds, 4);
+        memcpy(r + 0x58, (const uint8_t *)param + 0x20, 8);
+    }
     if (inteira) {
         memcpy(r + 0x120, p.pos, 12);
         memcpy(r + 0x130, p.quat, 16);

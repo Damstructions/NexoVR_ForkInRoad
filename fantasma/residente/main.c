@@ -955,7 +955,7 @@ static int de_quem(uint64_t a)
 {
     int q = -1;
     for (int i = 0; i < s_f.n; i++)
-        if (s_f.b[i].base && a >= s_f.b[i].base && a - s_f.b[i].base < 0x8000000 && (q < 0 || s_f.b[i].base > s_f.b[q].base))
+        if (s_f.b[i].base && a >= s_f.b[i].base && a - s_f.b[i].base < 0x20000000 && (q < 0 || s_f.b[i].base > s_f.b[q].base))
             q = i;
     return q;
 }
@@ -1206,6 +1206,19 @@ static void espiar(pid_t pid)
 static uint64_t s_quebrou_prazo;
 static uint64_t s_quebrou_ms;
 /* O jogo quebrou e o modulo segura a linha (ate 4 s) para anotarmos onde foi. So le: sem ptrace. */
+/* `n` bytes of the game's memory, 32 a line, for reading the crash afterwards. Nothing when they can't be read. */
+static void despejar(pid_t pid, const char *nome, uint64_t a, size_t n)
+{
+    uint8_t v[32];
+    for (size_t i = 0; a > 0x10000 && i < n; i += sizeof v) {
+        if (ler(pid, a + i, v, sizeof v) != 0)
+            return;
+        char h[2 * sizeof v + 1];
+        for (size_t k = 0; k < sizeof v; k++)
+            snprintf(h + 2 * k, 3, "%02x", v[k]);
+        diga("    %s 0x%llx: %s", nome, (unsigned long long)(a + i), h);
+    }
+}
 static void queda(pid_t pid, const mod_cabecalho *c)
 {
     static uint64_t pilha[2048];
@@ -1230,6 +1243,7 @@ static void queda(pid_t pid, const mod_cabecalho *c)
             snprintf(h + 3 * i, 4, "%02x ", v[i]);
         diga("    codigo (a queda e no 25o): %s", h);
     }
+    diga("    rsp 0x%llx", (unsigned long long)q.r[23]);
     size_t tem = sizeof pilha;
     while (tem >= 256 && ler(pid, q.r[23], pilha, tem) != 0)
         tem /= 2;
@@ -1237,8 +1251,18 @@ static void queda(pid_t pid, const mod_cabecalho *c)
         if (chamada(pid, pilha[i], y, sizeof y)) {
             onde(pilha[i], x, sizeof x);
             diga("    pilha +0x%zx: %s %s", i * 8, x, y);
+            if (q.sinal != 5 && ditas < 4)
+                despejar(pid, "caller", pilha[i] - 96, 128);
             ditas++;
         }
+    /* The game waits for us, 4 s at most: the code around the crash and what its registers point at, about 150 lines. */
+    if (q.sinal != 5) {
+        despejar(pid, "code", q.r[20] - 768, 1024);
+        despejar(pid, "stack", q.r[23], 512);
+        for (int i = 1; i < 16; i++)
+            if (i != 9)
+                despejar(pid, k[i], q.r[i], i >= 12 || i == 8 ? 256 : 64);
+    }
     espiar(pid);
     for (int i = 0; i < s_f.n; i++)
         soltar(&s_f.l[i]);
