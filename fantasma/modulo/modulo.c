@@ -56,6 +56,13 @@ static void *vazia_para(const char *nome)
     }
 }
 
+/* -- Resident Evil Village: the first VR picture (vr_start.h) -- */
+#define VRS_HOLD
+#define VRS_NOW() fan_host_now_us()
+#define VRS_SLEEP(us) r_sceKernelUsleep(us)
+#define VRS_SAY fan_host_log
+#include "vr_start.h"
+
 /* -- quando o jogo quebra: o residente anota onde foi, e a queda segue como seria sem nos ---
  * Daqui so se escreve em g_conversa.queda: a linha que quebrou pode estar com a trava do log. */
 typedef struct { void *f; int32_t opcoes; uint32_t mascara[4]; } acao;   /* struct sigaction do FreeBSD */
@@ -73,6 +80,7 @@ static void quebrou(int sinal, const uint64_t *info, const uint64_t *ctx)
                 memcpy(g_conversa.queda_r, ctx + i, sizeof g_conversa.queda_r);
                 break;
             }
+        g_conversa.look = (uint64_t)s_vrs_ctx;
         __atomic_store_n(&g_conversa.queda, 1, __ATOMIC_RELEASE);
     }
     for (int i = 0; i < 400 && __atomic_load_n(&g_conversa.queda, __ATOMIC_ACQUIRE) != 2; i++)
@@ -198,6 +206,8 @@ static int h_sceHmd2ReprojectionEnableMirroring(const void *p)
     if (p && s_espelho_pedido)       /* {area de trabalho, imagens da TV} */
         esp_oferecer(OF_DO_ESPELHO, ((void *const *)p)[1], OF_ESPELHO);
 #endif
+    if (fan_fixes & FIX_OWN_TV)
+        return (int)0x8A720009;      /* refused as Othervisor does (bps2414, GPL-3.0-or-later, ps5/libraries/hmd2.c); the memory above stays ours to use */
     return 0;                        /* dizemos sim: quem desenha a TV e o espelho.c */
 }
 static int h_sceHmd2ReprojectionSetRenderConfig(uint64_t a, uint64_t b, uint64_t c)
@@ -224,7 +234,7 @@ static int h_olhar(const void *p, uint32_t *o)
     fan_reader("foveated gaze", __builtin_return_address(0));
 #endif
     float dir[3];
-    if (o && o[0] == 0x18 && cab_gaze_at(dir)) {
+    if (o && o[0] == 0x18 && (cab_gaze_at(dir) || fan_fixes & FIX_FULL_ANSWERS)) {
         memset(o + 1, 0, 0x14);
         memcpy(o + 2, dir, sizeof dir);
     } else if (o && o[0] == 0x18)
@@ -362,8 +372,14 @@ static int h_sceHmd2ReprojectionDisableMirroring(void)
     esp_devolver_memoria(OF_DO_ESPELHO);
     return fan_sceHmd2ReprojectionDisableMirroring();
 }
+static int h_sceHmd2ReprojectionEnableVrMode(uint64_t m)
+{
+    vrs_start();
+    return fan_sceHmd2ReprojectionEnableVrMode(m);
+}
 static int h_sceHmd2ReprojectionDisableVrMode(void)
 {
+    vrs_end();
     const int rc = fan_sceHmd2ReprojectionDisableVrMode();
     esp_devolver_memoria(OF_DO_ESPELHO);
     return rc;
@@ -490,8 +506,9 @@ static int dualsense(void)
     }
     return h;
 }
-#define COMUM(nome)                                                                                       \
-    static int h_##nome(uint64_t h, uint64_t b, uint64_t c, uint64_t d, uint64_t f, uint64_t g)            \
+#define COMUM(nome) COMUM_(nome, h_##nome)
+#define COMUM_(nome, f_)                                                                                   \
+    static int f_(uint64_t h, uint64_t b, uint64_t c, uint64_t d, uint64_t f, uint64_t g)            \
     {                                                                                                     \
         static int ditos;                                                                                 \
         const int falso = nosso((int)h);                                                                  \
@@ -504,7 +521,22 @@ COMUM(scePadReadState)
 COMUM(scePadRead)
 COMUM(scePadReadStateExt)
 COMUM(scePadReadExt)
-COMUM(scePadGetControllerInformation)
+COMUM_(scePadGetControllerInformation, h_pad_info)
+/* FIX_FULL_ANSWERS: asked about a Sense, it is a Sense that answers, connected, and not the DualSense, which may be off. The 28
+ * bytes are as in Othervisor (bps2414, GPL-3.0-or-later, ps5/libraries/hooks.c, pad_information). */
+static int h_scePadGetControllerInformation(uint64_t h, uint64_t b, uint64_t c, uint64_t d, uint64_t f, uint64_t g)
+{
+    if (!(fan_fixes & FIX_FULL_ANSWERS) || !nosso((int)h) || !b)
+        return h_pad_info(h, b, c, d, f, g);
+    uint8_t *const o = (uint8_t *)(uintptr_t)b;
+    memset(o, 0, 28);
+    o[8] = o[9] = 13;                    /* the sticks' dead zone */
+    o[11] = o[12] = 1;                   /* connected once, connected */
+    static int said;
+    if (!__atomic_exchange_n(&said, 1, __ATOMIC_RELAXED))
+        fan_host_log("controle: scePadGetControllerInformation 0x%x: a Sense, connected", (unsigned)h);
+    return 0;
+}
 COMUM(scePadGetExtControllerInformation)
 COMUM(scePadDeviceClassGetExtendedInformation)
 COMUM(scePadIsValidHandle)
@@ -983,8 +1015,11 @@ static int h_sceKernelWaitEqueue(void *eq, void *ev, int num, int *out, unsigned
 #define VR(h) ((h) == FAN_VO_HANDLE)
 static int h_sceVideoOutOpen(int u, int b, int i, const void *p)
 {
-    if (b == 32)
-        return fan_sceVideoOutOpen(u, b, i, p);
+    if (b == 32) {
+        const int nossa = fan_sceVideoOutOpen(u, b, i, p);
+        vrs_opened(__builtin_frame_address(0));
+        return nossa;
+    }
     const int volta = b == 0 ? esp_devolver_tv() : -1;
     if (volta >= 0) {
         fan_host_log("modulo: o jogo reabriu a TV 0x%x", volta);
@@ -1643,6 +1678,7 @@ static int h_sceKernelAprWaitCommandBuffer(uint64_t a, uint64_t b, uint64_t c, u
 #define HV(nome)    T(nome, h_##nome)
 #define F(nome)     T(nome, fan_##nome)
 static const struct { const char *nid, *nome; void *f; void **real; } k_trocas[] = {
+    H(scePthreadSelf),                       /* only where vr_start.h is on (resident, passada) */
     HV(sceHmd2Initialize), F(sceHmd2Terminate), HV(sceHmd2Open), F(sceHmd2Close), HV(sceHmd2GetDeviceInformation),
     F(sceHmd2GetFieldOfViewWithoutHandle), F(sceHmd2GetFieldOfView), HV(sceHmd2SetVibration), HV(sceHmd2GetDeviceInformationByHandle),
     F(sceVrTracker2SetCoordinateSystem), F(sceVrTracker2GetCoordinateSystem), F(sceVrTracker2LocateCoordinateSystem),
@@ -1658,7 +1694,7 @@ static const struct { const char *nid, *nome; void *f; void **real; } k_trocas[]
     F(sceVrSetupDialogUpdateStatus), F(sceVrSetupDialogGetStatus), F(sceVrSetupDialogGetResult),
     F(sceHmd2ReprojectionQuerySeeThroughBufferSizeAlign), F(sceHmd2ReprojectionGetStatus),
     F(sceHmd2ReprojectionQueryBufferSizeAlign), HV(sceHmd2ReprojectionQueryDisplayBufferSizeAlign),
-    HV(sceHmd2ReprojectionInitialize), HV(sceHmd2ReprojectionTerminate), F(sceHmd2ReprojectionEnableVrMode),
+    HV(sceHmd2ReprojectionInitialize), HV(sceHmd2ReprojectionTerminate), HV(sceHmd2ReprojectionEnableVrMode),
     HV(sceHmd2ReprojectionDisableVrMode), HV(sceHmd2ReprojectionBeginFrame), HV(sceHmd2ReprojectionGetPredictedDisplayTime),
     HV(sceHmd2ReprojectionSetParam), HV(sceHmd2ReprojectionSetRenderConfig),
     F(sceHmd2ReprojectionGetMirroringWorkMemorySizeAlign), HV(sceHmd2ReprojectionGetMirroringDisplayBufferSizeAlign),
@@ -1775,6 +1811,7 @@ __attribute__((used)) mod_cabecalho fan_cabecalho = {
     .vazias = (uint64_t)k_vazias,
     .abertura = (uint64_t)h_abertura,
     .abertura_real = (uint64_t)&r_abertura,
+    .vr_start = (uint64_t)vrs_back,
     .nimporta = sizeof k_importa / sizeof k_importa[0],
     .ntrocas = NTROCAS,
 };
