@@ -342,7 +342,8 @@ void video_folga(double ms_abrir, double por_s)
 {
     static int seguidas;
     const int agora = s_folga_kbps ? s_folga_kbps : ajuste_kbps();
-    if (!rede_no_cabo() || por_s < 30 || agora <= KBPS_PADRAO || !(ms_abrir > 900.0 / por_s)) { seguidas = 0; return; }
+    /* on Wi-Fi only the unlocked rates (over 100) are watched */
+    if (agora <= (rede_no_cabo() ? KBPS_PADRAO : 100000) || por_s < 30 || !(ms_abrir > 900.0 / por_s)) { seguidas = 0; return; }
     if (++seguidas < 2) return;     /* 10 s abrindo cada quadro em quase uma batida inteira: ia acumular atraso */
     seguidas = 0;
     const int nova = agora > 100000 ? 100000 : KBPS_PADRAO;
