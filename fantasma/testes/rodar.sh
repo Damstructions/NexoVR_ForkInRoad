@@ -12,6 +12,8 @@ gcc -std=gnu11 -w -ffunction-sections -Wl,--gc-sections -fsanitize=address,undef
 ../build/testes/desenho_maos
 gcc -std=gnu11 -Wall -Wextra -fsanitize=address,undefined -O1 -g teste_avisos.c -o ../build/testes/teste_avisos
 ../build/testes/teste_avisos
+gcc -std=gnu11 -Wall -Wextra -O1 -g teste_vr_start.c -o ../build/testes/teste_vr_start -lpthread
+../build/testes/teste_vr_start
 gcc -std=gnu11 -Wall -Wextra -fsanitize=address,undefined -O1 -g teste_captura_troca.c -o ../build/testes/teste_captura_troca -lpthread
 ../build/testes/teste_captura_troca
 gcc -std=gnu11 -Wall -Wextra -O1 teste_canto.c -o ../build/testes/teste_canto
