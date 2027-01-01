@@ -2,6 +2,7 @@
  * Copyright (C) 2026 LPZ (NexoVR) and the authors credited below and in CREDITS.md. Additional terms: see NOTICE.md
  * Ver fantasma.h. */
 #include "fantasma.h"
+#include "full_stick.h"
 
 #include <math.h>
 #include <pthread.h>
@@ -257,11 +258,27 @@ void fan_campo(float k[4])
     if (fan_fixes & FIX_PSVR2_VIEW) {
         /* The numbers, and the rule that a game may count on them, are Othervisor's (bps2414, GPL-3.0-or-later, ps5/libraries/hmd2.c
          * and stream_link.c). What the headset shows beyond this stays black. */
-        static const float psvr2[4] = {1.84177089f, 0.947190642f, 1.32898104f, 1.32898104f};
+        static float view[4] = {1.84177089f, 0.947190642f, 1.32898104f, 1.32898104f};
+        /* Toward the nose a PS VR2 stops at 43 degrees. A headset that shows more had one eye black there: in Village's settings,
+         * the panels on the right were missing from the left eye (William, 2027-01-01). So that side goes as far as the headset,
+         * up to what a PS VR2 has on the other side. Decided once, as below. */
+        static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
         static int told;
-        if (!__atomic_exchange_n(&told, 1, __ATOMIC_RELAXED))
-            fan_host_log("campo dito ao jogo: the view of a PS VR2");
-        memcpy(k, psvr2, sizeof psvr2);
+        pthread_mutex_lock(&lock);
+        if (!told++) {
+            float nose = 1.34f;
+#ifndef FAN_SEM_REDE
+            cab_visao v;
+            cab_ver_visao(&v);
+            if (v.tan[1] > 0.1f)
+                nose = v.tan[1];
+#endif
+            if (nose > view[1])
+                view[1] = nose < view[0] ? nose : view[0];
+            fan_host_log("campo dito ao jogo: the view of a PS VR2, %.3f toward the nose", (double)view[1]);
+        }
+        memcpy(k, view, sizeof view);
+        pthread_mutex_unlock(&lock);
         return;
     }
     if (!feito) {
@@ -1257,6 +1274,12 @@ static void sensores(const fan_controle *c, uint8_t *acel, uint8_t *vel, uint8_t
 /* quanto o dedo esta perto: 255 no gatilho ou no aperto encostado */
 static uint8_t perto(const fan_controle *c, uint32_t bits) { return c->gatilho && (bits & (FAN_BT_L2 | FAN_BT_R2)) ? 255 : (c->toques | c->botoes) & bits ? 255 : 0; }
 
+static void whole_sticks(fan_controle *c)
+{
+    if (fan_fixes & FIX_FULL_STICKS)
+        c->stick[0] = full_stick(c->stick[0]), c->stick[1] = full_stick(c->stick[1]);
+}
+
 /* 0x68 bytes: 0 botoes, 4 e 5 analogico, 8 e 9 gatilhos, 0xc toques, 0x40 ligado */
 int fan_scePadVrControllerReadState(int handle, void *state)
 {
@@ -1266,6 +1289,7 @@ int fan_scePadVrControllerReadState(int handle, void *state)
         return refuse("ReadState: handle ou ponteiro");
     fan_controle c;
     fan_controle_at(lado, 0, &c);
+    whole_sticks(&c);
     uint8_t *r = state;
     memset(r, 0, 0x68);
     memcpy(r, &c.botoes, 4);
@@ -1316,26 +1340,26 @@ static void two_hands(const fan_controle c[2], uint64_t now)
     pthread_mutex_unlock(&lock);
 }
 
-/* Resident Evil Village takes several tries to turn left or right (William, 2027-01-01), for a reason not known yet. One log line for
+/* Resident Evil Village took several tries to turn left or right (see FIX_FULL_STICKS). One log line for
  * each push of the right stick to a side, as the game was told: how far, for how long and how straight. */
 static void stick_pushes(const fan_controle *c, uint64_t now)
 {
     static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
     static uint64_t since;
-    static int far, up, side, rest_x, rest_y, reads, said;
+    static int far, up, side, ends, reads, said;
     const int x = c->stick[0] - 128, y = c->stick[1] - 128, ax = x < 0 ? -x : x, ay = y < 0 ? -y : y;
     pthread_mutex_lock(&lock);
     if (ax > 30) {
-        if (!since) since = now, far = up = reads = 0, side = x;
+        if (!since) since = now, far = up = reads = ends = 0, side = x;
         reads++;
+        ends += c->stick[0] == 0 || c->stick[0] == 255;
         if (ax > far) far = ax;
         if (ay > up) up = ay;
     } else {
         if (since && said++ < 300)
-            fan_host_log("stick: right one pushed %s, %d%% of the way, %d%% up or down, %u ms, read %d times; before it at rest at %d %d; buttons 0x%x",
-                         side < 0 ? "left" : "right", far * 100 / 127, up * 100 / 127, (unsigned)((now - since) / 1000), reads, rest_x, rest_y, c->botoes);
+            fan_host_log("stick: right one pushed %s to %d, %d%% up or down, %u ms, read %d times, %d of them at the end; buttons 0x%x",
+                         side < 0 ? "left" : "right", side < 0 ? 128 - far : 128 + far, up * 100 / 128, (unsigned)((now - since) / 1000), reads, ends, c->botoes);
         since = 0;
-        rest_x = x, rest_y = y;
     }
     pthread_mutex_unlock(&lock);
 }
@@ -1376,6 +1400,7 @@ int fan_scePadVrControllerReadCombinedState(int esq, int dir, void *state)
     memset(r, 0, 0x80);
     for (int i = 0; i < 2; i++) {
         fan_controle_at(i, 0, &c[i]);
+        whole_sticks(&c[i]);
         r[4 + 4 * i] = c[i].stick[0];
         r[5 + 4 * i] = c[i].stick[1];
         r[0x0c + i] = c[i].gatilho;

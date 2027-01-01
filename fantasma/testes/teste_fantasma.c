@@ -3,6 +3,7 @@
  * Roda no PC, com relogio simulado: 10 minutos de sessao do jeito que o
  * app_vr.c do PS5VR usa o headset. */
 #include "../src/fantasma.h"
+#include "../src/full_stick.h"
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -37,6 +38,12 @@ int main(void)
     CHECK(fan_sceVideoOutRegisterBuffers2(vh, 0, 0, bufs, 3, NULL, 0x10, NULL) == 0);
     CHECK(fan_sceHmd2ReprojectionSetRenderConfig(1, 0, 0) == 0);
     CHECK(fan_sceHmd2ReprojectionSetRenderConfig(0, 0, 0) != 0);
+    {   /* a stick is stretched to the very end, each way; the middle stays and nothing goes back */
+        CHECK(full_stick(128) == 128 && full_stick(1) == 0 && full_stick(0) == 0 && full_stick(20) == 0 && full_stick(255) == 255 && full_stick(236) == 255);
+        for (int i = 1; i < 256; i++)
+            CHECK(full_stick((uint8_t)i) >= full_stick((uint8_t)(i - 1)));
+        CHECK((game_fixes("PPSA01556") & FIX_FULL_STICKS) && !(game_fixes("PPSA07411") & FIX_FULL_STICKS));
+    }
     {   /* Resident Evil Village: answers filled to the end, nothing past them; every other game as before */
         uint32_t ask[18] = {0x48}, need[9];
         uint8_t g3[0x30] = {0x30}, r3[0x200];
@@ -50,7 +57,7 @@ int main(void)
             CHECK(need[0] == (on ? 32 : 0xAAAAAAAA) && need[7] == (on ? 0 : 0xAAAAAAAA) && need[8] == 0xAAAAAAAA);
             memset(info, 0xAA, sizeof info);
             CHECK(fan_sceHmd2GetDeviceInformation(info) == 0 && *(int32_t *)(info + 4) == on && info[28] == 0xAA);
-            CHECK(fan_sceHmd2GetFieldOfViewWithoutHandle(fov) == 0 && (fov[2] == fov[3]) == on && (fov[0] > 1.8f && fov[1] < 1) == on);
+            CHECK(fan_sceHmd2GetFieldOfViewWithoutHandle(fov) == 0 && (fov[2] == fov[3]) == on && (fov[0] > 1.8f) == on && fov[1] > 1.18f && fov[1] < 1.85f);
             const int who[2] = {hmd, 0x0e030000};
             uint8_t pad[40], where[0x40];
             for (int i = 0; i < 2; i++) {        /* the controllers: which hand, the stick's dead zone, connected */

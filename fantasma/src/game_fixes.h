@@ -14,9 +14,10 @@
 #define FIX_PAD_HAPTICS  16u         /* the controllers' detailed vibration, which the game plays as a sound: strength and frequency (pad_haptics.h) */
 #define FIX_OWN_TV       32u         /* the system's TV picture of VR is refused, as it does not run here: the game keeps drawing the TV itself */
 #define FIX_FULL_ANSWERS 64u         /* the headset and tracker answers filled to the end, as a PS VR2 gives them, with nothing left from before */
-#define FIX_PSVR2_VIEW   128u        /* the game is told the view of a PS VR2, never more, and the same up and down: it may count on both */
+#define FIX_PSVR2_VIEW   128u        /* the game is told the view of a PS VR2, the same up and down; toward the nose, as far as the headset shows */
 #define FIX_VR_START     256u        /* the first VR picture waits for the targets the game draws it on (modulo/vr_start.h: one version of Village) */
 #define FIX_CLEAR_PANELS 512u        /* flat panels of mode 2 (+0x30) keep their own transparency; otherwise they are drawn opaque */
+#define FIX_FULL_STICKS  1024u       /* a stick pushed most of the way reads as all the way, down to 0 and up to 255 (full_stick.h) */
 #define FIX_HAND_MOTION  4u          /* the hands' speed and acceleration where the game reads them (pump, stab, throw) */
 
 typedef struct { char title[10]; uint32_t fixes; } game_fixes_t;
@@ -28,9 +29,11 @@ static const game_fixes_t k_game_fixes[] = {
      * what Othervisor (bps2414), where this game plays, answers differently from us; with them alone it still closed. FLAT_SCENES and ALL_LAYERS: its pictures have the layers of Resident Evil 4 (5 layers; films as one flat 0x12). CLEAR_PANELS: its
      * first panel, 3.2 x 1.8 m at 2 m, stuck to the face, is of mode 2, and William saw a black box fixed in the middle of each eye.
      * EVERY_CENTRE: it asks for a second centre 48 ms after the first, and may wait for it. HAND_MOTION: the same engine as
-     * Resident Evil 4. Only VR_START is known to help (one good start of two); the rest is still to be confirmed on a console. */
+     * Resident Evil 4. FULL_STICKS: it took turns to the right half of the time and to the left almost never, though the log shows
+     * every push reaching it; the left one never read below 1 (Othervisor gives 0), and a third of the right ones stopped short of
+     * 255. Known to help on a console: VR_START, CLEAR_PANELS. FULL_STICKS is still to be confirmed. */
     {"PPSA01556", FIX_VR_START | FIX_OWN_TV | FIX_FULL_ANSWERS | FIX_PSVR2_VIEW | FIX_FLAT_SCENES | FIX_ALL_LAYERS |
-                  FIX_CLEAR_PANELS | FIX_EVERY_CENTRE | FIX_HAND_MOTION},
+                  FIX_CLEAR_PANELS | FIX_FULL_STICKS | FIX_EVERY_CENTRE | FIX_HAND_MOTION},
 };
 
 static inline uint32_t game_fixes(const char *title)
