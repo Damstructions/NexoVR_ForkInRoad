@@ -61,7 +61,8 @@ static uint64_t s_hora = 1000000000;
 uint64_t agora_us(void) { return s_hora; }
 int biblio_ligada(void) { return s_lig; }
 int biblio_no_cabo(void) { return 0; }
-int rede_no_cabo(void) { return 0; }
+static int s_cable, s_sent_kbps;
+int rede_no_cabo(void) { return s_cable; }
 uint32_t rede_ip_ps5(void) { return htonl(INADDR_LOOPBACK); }
 void biblio_abrir(const char *i) { (void)i; }
 void biblio_pedir_fundo(const char *i) { (void)i; }
@@ -73,7 +74,7 @@ int diario_inteiro(void) { return 1; }
 int diario_gravar(const char *a, const char *c) { (void)a; snprintf(s_cab, sizeof s_cab, "%s", c); return 0; }
 void diario_anexar(const uint8_t *d, uint32_t n) { (void)d; (void)n; }
 void diario(int p, const char *f, ...) { (void)p; (void)f; }
-void video_mandar_kbps(int k) { (void)k; }
+void video_mandar_kbps(int k) { s_sent_kbps = k; }
 void video_mandar_codec(int k) { (void)k; }
 int video_kbps(void) { return 70000; }
 int video_largura(void) { return 3840; }
@@ -132,6 +133,8 @@ static int tela(const char *n, const char *tem)
     if (!ok) printf("na tela %s faltou: %s\n   %s\n", n, tem, s_escrito);
     return ok;
 }
+static void pick(int row, int v) { const alvo_t t = {.tipo = A_OPC, .a = row, .b = v}; clicar(&t); }
+static int can_pick(int row, int v) { for (int i = 0; i < s_nalvos; i++) if (s_alvos[i].tipo == A_OPC && s_alvos[i].a == row && s_alvos[i].b == v) return 1; return 0; }
 static int alvo_de(int tipo) { for (int i = 0; i < s_nalvos; i++) if (s_alvos[i].tipo == tipo) return 1; return 0; }
 
 int main(int argc, char **argv)
@@ -302,6 +305,58 @@ int main(int argc, char **argv)
     aperta(A_RELATAR, 0);
     for (int i = 0; i < 500; i++) aperta(A_LETRA, i % 3 ? 9 : 19);   /* uma palavra sem fim, com letras de 2 bytes */
     CHECA(strlen(R.texto) <= RELATO_MAX && tela("17_cheio", "Enviar"));
+
+    /* the bitrate over Wi-Fi: 125 and 150 can be picked there, in red with a warning */
+    char dir[] = "/tmp/nexovr_menuXXXXXX";
+    CHECA(mkdtemp(dir) != NULL);
+    R.janela = 0; s_recado.t = 0;
+    ajustes_ler(dir);
+    g_aj.lingua = 1;
+    M.aba = 2; M.sec = 0;
+    CHECA(tela("18_video_wifi", "Warning: 125 and 150 can stutter") && can_pick(0, 3) && can_pick(0, 4) && ajuste_kbps() == 70000);
+    s_cable = 1;
+    CHECA(tela("19_video_cable", "In Mbps") && !strstr(s_escrito, "stutter"));
+    pick(0, 4);
+    CHECA(s_sent_kbps == 150000);
+    s_cable = 0;
+    CHECA(ajuste_kbps() == 100000);         /* picked on the cable: Wi-Fi was not asked for it */
+    pick(0, 4);
+    CHECA(s_sent_kbps == 150000 && g_aj.wifi_unlocked && tela("20_video_wifi_150", "Warning: 125 and 150 can stutter"));
+    pick(0, 2);
+    CHECA(s_sent_kbps == 100000 && !g_aj.wifi_unlocked);
+    s_vivo = 1; s_rate_at_start = 70000;    /* the open game's chip stays at the rate it started with */
+    pick(0, 3);
+    M.modo = MODO_MINI; M.ajustes = 1;
+    CHECA(tela("21_side", "Can stutter. Reopen the game to apply") && tela("21_side", "Brightness"));
+    s_cable = 1;
+    CHECA(tela("22_side_cable", "Reopen the game to apply") && !strstr(s_escrito, "stutter"));
+    s_cable = 0;
+
+    /* the brightness bar: 50 to 200 in steps of 5, apart from the volume's, both on the side panel */
+    CHECA(ajuste_brightness() == 1.0f);
+    s_vol_which = 1;
+    volume_em(s_vol[1].x + s_vol[1].w);
+    CHECA(g_aj.p.brightness == 200 && g_aj.p.volume == 100);
+    volume_em(s_vol[1].x - 50);
+    CHECA(g_aj.p.brightness == 50 && ajuste_brightness() == 0.5f);
+    volume_em(s_vol[1].x + s_vol[1].w / 3);
+    CHECA(g_aj.p.brightness == 100);
+    volume_em(s_vol[1].x + s_vol[1].w * 0.6f);
+    CHECA(g_aj.p.brightness == 140);
+    s_vol_which = 0;
+    volume_em(s_vol[0].x + s_vol[0].w / 2);
+    CHECA(g_aj.p.volume == 50 && g_aj.p.brightness == 140);
+
+    /* kept for the next time; a broken file goes back to the game's own picture */
+    ajustes_gravar();
+    g_aj.p.brightness = 100; g_aj.wifi_unlocked = 0; g_aj.kbps = 70000;
+    ajustes_ler(dir);
+    CHECA(g_aj.p.brightness == 140 && g_aj.wifi_unlocked == 1 && ajuste_kbps() == 125000);
+    FILE *f = fopen(s_arquivo, "a");
+    if (f) { fputs("brightness=0\nwifi_unlocked=9\n", f); fclose(f); }
+    ajustes_ler(dir);
+    CHECA(g_aj.p.brightness == 100 && ajuste_kbps() == 100000);
+    remove(s_arquivo); rmdir(dir);
     printf("%s: ligar no PS5 pelo app (%d envios certos)\n", s_erros ? "FALHOU" : "OK", (int)s_certos);
     return s_erros != 0;
 }

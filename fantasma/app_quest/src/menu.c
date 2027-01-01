@@ -44,7 +44,7 @@ static float s_raio = RAIO_PADRAO;       /* distancia do painel (a alca + analog
 #define C_ERRO 0xffff7a7au
 #define C_MARINHO 0xff1b2340u
 
-ajustes_t g_aj = {.p = {.nitidez = 1, .volume = 100}, .kbps = KBPS_PADRAO, .vibrar = 1, .dicas = 1, .sons = 1};
+ajustes_t g_aj = {.p = {.nitidez = 1, .volume = 100, .brightness = 100}, .kbps = KBPS_PADRAO, .vibrar = 1, .dicas = 1, .sons = 1};
 _Atomic int g_menu_aberto = 1;
 _Atomic int g_ctl_live;
 float g_stat[4];   /* video por s, cabeca ao desenho ms, ida e volta ms, Hz do Quest */
@@ -65,10 +65,10 @@ enum {
     T_PLANO, T_Q_CAIU2, T_Q_ESPERA, T_Q_DEMORA, T_Q_DUAL, T_CABO, T_WIFI, T_TESTAR, T_TESTANDO, T_TESTE_NAO,
     T_TESTE_JOGO, T_ATUALIZAR, T_QUAL_AUTO, T_CORES, T_NATURAL, T_VIVAS, T_SONS, T_LIGADO, T_DICAS, T_RES, T_DEBUG,
     T_SO_Q3, T_SO_Q2, T_TROCAR, T_CLOSE_GAME, T_CLOSE_ASK, T_CLOSE_SAVE, T_BAT_BAIXA, T_RELATAR, T_RELATAR_OK, T_RELATAR_NAO, T_VR1_RECADO, T_TIPO_TODOS, T_ATUALIZANDO,
-    T_GUARDAR, T_DICA1, T_DICA2, T_RECENTRADO, T_BIT_SO_CABO, T_DESLA, T_PRONTO, T_N_RECEBENDO, T_N_ATRASO, T_N_QUADROS,
+    T_GUARDAR, T_DICA1, T_DICA2, T_RECENTRADO, T_DESLA, T_PRONTO, T_N_RECEBENDO, T_N_ATRASO, T_N_QUADROS,
     T_BATERIA_C, T_VIDEO, T_CONECTE, T_CABO_B, T_WIFI_B, T_VELOC, T_JOGOS, T_ATIVO, T_NAO_ACHOU, T_POR_OLHO_V,
     T_RESERVA, T_DESCON, T_LIGACAO, T_WIFI_RES, T_SEM_CABO, T_AUTOM, T_MANUAL, T_N_JOGOS, T_1_JOGO, T_PERDIDOS,
-    T_VR1_TITULO, T_BIT_NOTA, T_MBPS, T_POR_OLHO, T_L_MENU, T_L_MENU_V, T_L_CENTRO_V, T_L_OPTIONS, T_L_OPTIONS_V,
+    T_VR1_TITULO, T_MBPS, T_POR_OLHO, T_L_MENU, T_L_MENU_V, T_L_CENTRO_V, T_L_OPTIONS, T_L_OPTIONS_V,
     T_NAVEGADOR, T_SEM_NAV, T_TESTE_FEITO, T_TV_SO, T_AJUSTES, T_ABERTO_PS5,
     T_ACHOU5, T_FALTA_LIGAR, T_B_LIGAR, T_B_IP, T_NOVISSIMA, T_TEM_JOGO, T_FECHE1,
     T_FECHE2, T_B_FECHEI, T_B_NENHUM, T_LIGANDO_EM, T_UM_MIN, T_NAO_ABRA, T_B_CANCELAR, T_ESPERANDO,
@@ -76,7 +76,8 @@ enum {
     T_CONFIRME, T_BAIXAR_NAO, T_IP_TIT, T_IP_ONDE, T_B_PROCURAR, T_IP_RUIM, T_IP_NAO, T_LIGOU_NAO, T_LIGOU,
     T_REL_JOGO, T_REL_NENHUM, T_REL_N1, T_REL_N2, T_REL_ENVIAR, T_REL_INDO, T_REL_FOI,
     T_REL_COD, T_REL_OK, T_REL_ESPACO, T_REL_VAZIO, T_REL_DICA,
-    T_CTL, T_CTL_TILT, T_CTL_TURN, T_CTL_FORWARD, T_CTL_UP, T_CTL_RESET, T_CTL_GAME, N_T
+    T_CTL, T_CTL_TILT, T_CTL_TURN, T_CTL_FORWARD, T_CTL_UP, T_CTL_RESET, T_CTL_GAME,
+    T_BRIGHTNESS, T_BIT_WARN, T_BIT_WARN_LATER, T_BIT_LATER, N_T
 };
 static const char *const TX[N_T][2] = {   /* ingles, portugues */
     [T_CONEXAO] = {"Connection", "Conexão"},
@@ -176,7 +177,6 @@ static const char *const TX[N_T][2] = {   /* ingles, portugues */
     [T_DICA1] = {"Menu button: NexoVR menu. Hold it: recenter", "Botão de menu: menu do NexoVR. Segure: recentralizar"},
     [T_DICA2] = {"Both thumbsticks together: Options", "Os dois analógicos juntos: Options"},
     [T_RECENTRADO] = {"Recentered", "Centralizado"},
-    [T_BIT_SO_CABO] = {"125 and 150 only over the USB cable", "125 e 150 só no cabo USB"},
     [T_DESLA] = {"Off", "Desligada"},
     [T_PRONTO] = {"Ready", "Pronto"},
     [T_N_RECEBENDO] = {"Receiving", "Recebendo"},
@@ -203,7 +203,10 @@ static const char *const TX[N_T][2] = {   /* ingles, portugues */
     [T_1_JOGO] = {"%d game", "%d jogo"},
     [T_PERDIDOS] = {"Lost", "Perdidos"},
     [T_VR1_TITULO] = {"Experimental", "Experimental"},
-    [T_BIT_NOTA] = {"125 and 150 only over USB", "125 e 150 só no cabo USB"},
+    [T_BRIGHTNESS] = {"Brightness", "Brilho"},
+    [T_BIT_WARN] = {"Warning: 125 and 150 can stutter", "Aviso: 125 e 150 podem travar"},
+    [T_BIT_WARN_LATER] = {"Can stutter. Reopen the game to apply", "Pode travar. Reabra o jogo para valer"},
+    [T_BIT_LATER] = {"Reopen the game to apply", "Reabra o jogo para valer"},
     [T_MBPS] = {"In Mbps", "Em Mbps"},
     [T_POR_OLHO] = {"Per eye", "Por olho"},
     [T_L_MENU] = {"Open the menu", "Abrir o menu"},
@@ -333,6 +336,7 @@ static void perfil_acertar(perfil_t *p)
     p->nitidez = entre(p->nitidez, 0, 2, 1);
     p->volume = entre(p->volume, 0, 100, 100);
     p->cores = entre(p->cores, 0, 1, 0);
+    p->brightness = entre(p->brightness, BRIGHT_MIN, BRIGHT_MAX, 100);
 }
 void ajustes_ler(const char *pasta)
 {
@@ -349,11 +353,11 @@ void ajustes_ler(const char *pasta)
         if (sscanf(l, "%31[^=]=%d", k, &v) != 2) continue;
 #define A(n) if (!strcmp(k, #n)) g_aj.n = v;
 #define B(n) if (!strcmp(k, #n)) g_aj.p.n = v;
-        B(nitidez) B(cores)
+        B(nitidez) B(cores) B(brightness)
 #undef B
         if (!strcmp(k, "som")) g_aj.p.volume = v;   /* 0 a 100 */
         if (!strcmp(k, "volume")) g_aj.p.volume = v == 0 ? 35 : v == 1 ? 60 : 100;   /* de antes: baixo, medio, alto */
-        A(qual) A(kbps) A(teto_wifi) A(teto_cabo) A(vibrar) A(ambiente) A(lingua) A(sessoes) A(lembrete) A(programa)
+        A(qual) A(kbps) A(wifi_unlocked) A(teto_wifi) A(teto_cabo) A(vibrar) A(ambiente) A(lingua) A(sessoes) A(lembrete) A(programa)
         A(res) A(nivel) A(teto) A(debug) A(dicas) A(sons) A(apresentou) A(bib_tipo)
         A(bib_lista) A(plano) A(pos_alt) A(pos_dist)
 #undef A
@@ -375,13 +379,14 @@ void ajustes_ler(const char *pasta)
     g_aj.teto_cabo = entre(g_aj.teto_cabo, 70000, 150000, 0);
     g_aj.qual = g_aj.qual == 3;   /* 1 e 2 eram de uma versao anterior: ficam na automatica */
     g_aj.qual *= 3;
+    g_aj.wifi_unlocked = g_aj.wifi_unlocked == 1;
     g_aj.res = ap_res(g_modelo.tipo, g_aj.res);
     if (g_aj.qual && g_aj.kbps < 70000) g_aj.kbps = 70000;   /* 30 e 50 tambem: so a automatica desce ate la */
     g_aj.nivel = entre(g_aj.nivel, 0, 6, 0);
     g_aj.teto = entre(g_aj.teto, 0, 6, 0);
     g_aj.bib_tipo = entre(g_aj.bib_tipo, 0, 2, 0);
     g_aj.hz = 0;   /* a taxa da tela e sempre automatica (multiplo do jogo): 120 num jogo de 90 so piora */
-    LOGI("ajustes: qualidade %d, %d kbps, tela %d (achou %d), por programa %d", g_aj.qual, g_aj.kbps, g_aj.res, g_aj.nivel, g_aj.programa);
+    LOGI("ajustes: qualidade %d, %d kbps, tela %d (achou %d), por programa %d, over 100 on Wi-Fi %d, brightness %d%%", g_aj.qual, g_aj.kbps, g_aj.res, g_aj.nivel, g_aj.programa, g_aj.wifi_unlocked, g_aj.p.brightness);
 }
 
 void ajustes_gravar(void)
@@ -390,9 +395,9 @@ void ajustes_gravar(void)
     if (!f) return;
 #define A(n) fprintf(f, #n "=%d\n", g_aj.n);
 #define B(n) fprintf(f, #n "=%d\n", g_aj.p.n);
-    B(nitidez) B(cores)
+    B(nitidez) B(cores) B(brightness)
     fprintf(f, "som=%d\n", g_aj.p.volume);
-    A(qual) A(kbps) A(teto_wifi) A(teto_cabo) A(vibrar) A(ambiente) A(lingua) A(sessoes) A(lembrete) A(programa)
+    A(qual) A(kbps) A(wifi_unlocked) A(teto_wifi) A(teto_cabo) A(vibrar) A(ambiente) A(lingua) A(sessoes) A(lembrete) A(programa)
     A(res) A(nivel) A(teto) A(debug) A(dicas) A(sons) A(apresentou) A(bib_tipo)
     A(bib_lista) A(plano) A(pos_alt) A(pos_dist)
 #undef A
@@ -406,12 +411,12 @@ void ajustes_gravar(void)
 /* Qualidade automatica: no Wi-Fi parte do que o teste achou (ou 70 Mbps) e desce um passo quando a conexao engasga; volta
  * depois de um tempo liso. */
 static const int WIFI[4] = {30000, 50000, 70000, 100000}, CABO[4] = {70000, 100000, 125000, 150000};
-static const int BIT[4] = {70000, 100000, 125000, 150000};   /* os dois ultimos, so pelo cabo */
+static const int BIT[4] = {70000, 100000, 125000, 150000};   /* the last two: on Wi-Fi in red, with a warning */
 static int s_corte;
 int ajuste_kbps(void)
 {
     const int cabo = rede_no_cabo();
-    if (g_aj.qual) return cabo || g_aj.kbps <= 100000 ? g_aj.kbps : 100000;
+    if (g_aj.qual) return cabo || g_aj.wifi_unlocked || g_aj.kbps <= 100000 ? g_aj.kbps : 100000;
     if (cabo) return ap_kbps(g_modelo.tipo, 1, g_aj.teto_cabo ? g_aj.teto_cabo : KBPS_CABO);
     const int t = ap_kbps(g_modelo.tipo, 0, g_aj.teto_wifi ? g_aj.teto_wifi : KBPS_PADRAO);
     int i = 3;
@@ -421,6 +426,7 @@ int ajuste_kbps(void)
 }
 float ajuste_nitidez(void) { const int n = g_aj.p.nitidez; return n == 0 ? 0.0f : n == 2 ? 0.5f : NIT_PADRAO; }
 float ajuste_volume(void) { return (float)g_aj.p.volume / 100.0f; }
+float ajuste_brightness(void) { return (float)g_aj.p.brightness / 100.0f; }
 void ajuste_cor(float cor[3])
 {
     const perfil_t *p = &g_aj.p;
@@ -460,6 +466,9 @@ static double s_sem_vivo_ms;             /* quando ela parou */
 static int s_queda;                      /* a imagem parou no meio do jogo: 0 nao, 1 esperando, 2 sem contato, +2 demorando */
 static float s_opac;                     /* o painel surge e some devagar */
 static int s_vivo, s_ps5;
+/* The PS5's video chip takes no more than the rate it started with (chip.c, teto): a higher one waits for the next game start. */
+static int s_rate_at_start;
+static int rate_waits(void) { return s_vivo && s_rate_at_start && video_e_hevc() && g_aj.qual && ajuste_kbps() > s_rate_at_start; }
 static float s_solta;                    /* 0..1: a capa do jogo crescendo e virando a imagem */
 static double s_mexeu_ms;                /* trocou de pagina: o conteudo entra num clarear curto */
 static struct { int t; double ate; } s_recado;   /* uma frase embaixo do menu, por alguns segundos */
@@ -1250,12 +1259,13 @@ static void aba_biblioteca(void)
 }
 
 /* -- as configuracoes: uma linha por ajuste, so a opcao escolhida tem fundo ------------------- */
+static struct { float top, step; } s_row = {150, 118};   /* the video section has one row more, closer together */
 static float linha_ajuste(int k, const char *nome, const char *nota, int ultima)
 {
-    const float y = 150 + 118 * (float)k;
+    const float y = s_row.top + s_row.step * (float)k;
     txt(nome, 378, y + (nota ? 24 : 40), 26, 2, C_BRANCO, 0);
     if (nota) txt(nota, 378, y + 61, 20, 0, C_MUTE, 0);
-    if (!ultima) tela_linha(378, y + 117.5f, 1264, y + 117.5f, 1.5f, C_LINHA);
+    if (!ultima) tela_linha(378, y + s_row.step - 0.5f, 1264, y + s_row.step - 0.5f, 1.5f, C_LINHA);
     return y + 32;
 }
 static void linha_valor(int k, const char *nome, const char *v, int ultima)
@@ -1264,28 +1274,55 @@ static void linha_valor(int k, const char *nome, const char *v, int ultima)
     txt(v, 1247, 150 + 118 * (float)k + 42, 23, 0, C_MUTE, 2);
 }
 
-/* o volume: uma barra que se arrasta com o gatilho */
-static struct { float x, w; } s_vol;
-static void barra_volume(float x, float y, float w)
+/* the volume (0) and the brightness (1): bars dragged with the trigger */
+static struct { float x, w; } s_vol[2];
+static int bar_min(int which) { return which ? BRIGHT_MIN : 0; }
+static int bar_max(int which) { return which ? BRIGHT_MAX : 100; }
+static void barra_volume(int which, float x, float y, float w)
 {
-    const float v = (float)g_aj.p.volume / 100.0f;
-    const int hv = M.hover_tipo == A_VOLUME;
+    const int lo = bar_min(which);
+    const float span = (float)(bar_max(which) - lo), v = (float)((which ? g_aj.p.brightness : g_aj.p.volume) - lo) / span;
+    const int hv = hover(A_VOLUME, which, 0);
     tela_retangulo(x, y, w, 8, 4, 0xff333947u);
     if (v > 0) tela_retangulo(x, y, w * v < 8 ? 8 : w * v, 8, 4, C_VI);
+    if (which) tela_retangulo(x + w * (float)(100 - lo) / span - 1.5f, y - 8, 3, 24, 1.5f, C_MUTE);   /* 100%: as the game sent it */
     tela_circulo(x + w * v, y + 4, hv ? 16 : 13, C_BRANCO, 0);
-    s_vol.x = x;
-    s_vol.w = w;
-    alvo(x - 24, y - 26, w + 48, 60, A_VOLUME, 0, 0);
+    s_vol[which].x = x;
+    s_vol[which].w = w;
+    alvo(x - 24, y - 26, w + 48, 60, A_VOLUME, which, 0);
+}
+static void bar_percent(int which, float x, float y, float tam)
+{
+    char v[8];
+    snprintf(v, sizeof v, "%d%%", which ? g_aj.p.brightness : g_aj.p.volume);
+    txt(v, x, y, tam, 1, C_SUAVE, 2);
+}
+/* what to say beside the bitrate, and in red when it is the Wi-Fi warning; NULL = nothing */
+static const char *rate_note(int *red)
+{
+    const int later = rate_waits();
+    *red = !rede_no_cabo();
+    if (*red) return T(later && ajuste_kbps() > 100000 ? T_BIT_WARN_LATER : T_BIT_WARN);
+    return later ? T(T_BIT_LATER) : NULL;
+}
+static void warning(const char *t, float x, float y, float tam)   /* the triangle and the text, in red */
+{
+    const float h = tam * 0.9f, xy[6] = {x + h * 0.58f, y, x + h * 1.16f, y + h, x, y + h};
+    tela_poligono(xy, 3, C_ERRO, 0);
+    tela_retangulo(x + h * 0.58f - 1, y + h * 0.36f, 2, h * 0.3f, 0, C_PAINEL);
+    tela_retangulo(x + h * 0.58f - 1, y + h * 0.76f, 2, 2, 0, C_PAINEL);
+    txt(t, x + h * 1.16f + 7, y, tam, 1, C_ERRO, 0);
 }
 
 /* os ajustes de video, iguais nas configuracoes e no menu lateral */
-#define N_VIDEO 5
-static struct { const char *op[5]; int n, sel, trava, por_que, linha, vale[5]; } s_v;
+#define N_VIDEO 6
+#define V_BRIGHT 5   /* a bar, not options */
+static struct { const char *op[5]; int n, sel, trava, por_que, linha, vale[5], risky; } s_v;   /* risky: from this option on, in red */
 static void ajuste_video(int k)
 {
     static char q3[40];
     memset(&s_v, 0, sizeof s_v);
-    s_v.trava = 99;
+    s_v.trava = s_v.risky = 99;
     for (int i = 0; i < 5; i++) s_v.vale[i] = i;
 #define OP(t, v) (s_v.vale[s_v.n] = (v), s_v.op[s_v.n++] = (t))
     if (k == 0) {
@@ -1297,8 +1334,7 @@ static void ajuste_video(int k)
         s_v.linha = 0;
         OP(T(T_QUAL_AUTO), 0);
         for (int i = 0; i < 4; i++) { OP(b[i], i + 1); if (g_aj.qual && ajuste_kbps() == BIT[i]) s_v.sel = i + 1; }
-        s_v.trava = rede_no_cabo() ? 99 : 3;
-        s_v.por_que = T_BIT_SO_CABO;
+        s_v.risky = rede_no_cabo() ? 99 : 3;
     } else if (k == 2 && g_modelo.tipo == AP_FRACO) {
         s_v.linha = 15;
         OP(T(T_QUAL_AUTO), 0); OP("1440 x 1584", 5); OP("1728 x 1901", 6); OP("2304 x 2534 (Quest 2)", 2);
@@ -1338,8 +1374,9 @@ static void opcoes(float x, float y, float h, float tam, int a_direita)
     if (a_direita) x -= total;
     for (int i = 0; i < s_v.n; i++) {
         const int trava = i >= s_v.trava, on = i == s_v.sel, tipo = trava ? A_TRAVADA : A_OPC, a = trava ? s_v.por_que : s_v.linha, hv = hover(tipo, a, s_v.vale[i]);
-        const uint32_t c = on ? 0xffffffffu : trava ? hv ? C_MUTE : 0xff4a515eu : hv ? C_BRANCO : C_SUAVE;
-        if (on) tela_retangulo(x, y, w[i], h, 10, C_VI);
+        const int risky = i >= s_v.risky;
+        const uint32_t c = on ? 0xffffffffu : trava ? hv ? C_MUTE : 0xff4a515eu : risky ? hv ? 0xffffb3b3u : C_ERRO : hv ? C_BRANCO : C_SUAVE;
+        if (on) tela_retangulo(x, y, w[i], h, 10, risky ? 0xffb3313cu : C_VI);
         else if (hv) tela_retangulo(x, y, w[i], h, 10, C_LINHA);
         txt_meio(s_v.op[i], x + borda, y, h, tam, on ? 2 : 1, c, 0);
         if (trava) cadeado(x + w[i] - borda - 7, y + h / 2, c);
@@ -1350,12 +1387,12 @@ static void opcoes(float x, float y, float h, float tam, int a_direita)
 static void escolha(float y, const char *const *op, int n, int sel, int linha)
 {
     memset(&s_v, 0, sizeof s_v);
-    s_v.n = n; s_v.sel = sel; s_v.trava = 99; s_v.linha = linha;
+    s_v.n = n; s_v.sel = sel; s_v.trava = s_v.risky = 99; s_v.linha = linha;
     for (int i = 0; i < n; i++) { s_v.op[i] = op[i]; s_v.vale[i] = i; }
     opcoes(1264, y, 48, 23, 1);
 }
 
-static const int NOME_VIDEO[N_VIDEO] = {T_CODEC, T_BITRATE, T_RES, T_NITIDEZ, T_CORES};
+static const int NOME_VIDEO[N_VIDEO] = {T_CODEC, T_BITRATE, T_RES, T_NITIDEZ, T_CORES, T_BRIGHTNESS};
 
 /* Sobre: o codigo que a camera do celular le (linktr.ee/lpzdev, QR 25 x 25, correcao M) */
 static const uint32_t QR[25] = {0x1fc267f, 0x105e241, 0x175cf5d, 0x174ff5d, 0x175255d, 0x105d341, 0x1fd557f, 0x0019300, 0x07cea7d, 0x0895fbb, 0x1a09c45, 0x11f1c16, 0x1d6604f, 0x0a87037, 0x1baa67d, 0x11811b9, 0x05ff4f3, 0x0310700, 0x1d5587f, 0x1310b41, 0x05ff95d, 0x1f6935d, 0x160555d, 0x1394841, 0x1fa617f};
@@ -1373,17 +1410,22 @@ static void aba_config(void)
     tela_linha(330.75f, 124, 330.75f, PH, 1.5f, C_LINHA);
     const char *lig[2] = {T(T_DESL), T(T_LIGADO)}, *liga[2] = {T(T_DESLA), T(T_LIGADA)};
     if (M.sec == 0) {
+        s_row.top = 142; s_row.step = 102;
         for (int k = 0; k < N_VIDEO; k++) {
             ajuste_video(k);
-            const float y = linha_ajuste(k, T(NOME_VIDEO[k]), k == 1 ? T(rede_no_cabo() ? T_MBPS : T_BIT_NOTA) : k == 2 ? T(T_POR_OLHO) : NULL, k == N_VIDEO - 1);
-            opcoes(1264, y, 48, 23, 1);
+            int red = 0;
+            const char *note = k == 1 ? rate_note(&red) : k == 2 ? T(T_POR_OLHO) : NULL;
+            if (k == 1 && !note) note = T(T_MBPS);
+            const float y = linha_ajuste(k, T(NOME_VIDEO[k]), red ? "" : note, k == N_VIDEO - 1);
+            if (red) warning(note, 378, y + 29, 20);
+            if (k == V_BRIGHT) { barra_volume(1, 860, y + 20, 330); bar_percent(1, 1264, y + 10, 22); }
+            else opcoes(1264, y, 48, 23, 1);
         }
+        s_row.top = 150; s_row.step = 118;
     } else if (M.sec == 1) {
         linha_ajuste(0, T(T_VOLUME), NULL, 0);
-        barra_volume(860, 202, 330);
-        char v[8];
-        snprintf(v, sizeof v, "%d%%", g_aj.p.volume);
-        txt(v, 1264, 192, 22, 1, C_SUAVE, 2);
+        barra_volume(0, 860, 202, 330);
+        bar_percent(0, 1264, 192, 22);
         escolha(linha_ajuste(1, T(T_SONS), NULL, 1), lig, 2, g_aj.sons, 17);
     } else if (M.sec == 2) {
         escolha(linha_ajuste(0, T(T_VIBRACAO), NULL, 0), liga, 2, g_aj.vibrar, 4);
@@ -1574,7 +1616,7 @@ static void mini(void)
         alvo(12, y, MW - 24, step - 1, A_MINI, acts[i], 0);
     }
     icone(8, 41, 527, C_SUAVE);
-    barra_volume(76, 523, 298);
+    barra_volume(0, 76, 523, 298);
     tela_linha(28, 568.5f, MW - 28, 568.5f, 1.5f, C_LINHA);
     float b, d, q;
     int per;
@@ -1592,15 +1634,23 @@ static void mini(void)
     tela_retangulo(MA_X, 0, MA_W, MH, 28, C_PAINEL);
     if (M.ajustes == 2) { controller_panel(); return; }
     for (int k = 0; k < N_VIDEO; k++) {
-        const float y = 34 + 126 * (float)k;
+        const float y = 26 + 107 * (float)k;
         ajuste_video(k);
         if (k == 2) {   /* so as que este Quest consegue mostrar */
             if (!g_modelo.forte) s_v.n = 3;
             else for (int i = 1; i < 3; i++) { s_v.op[i] = s_v.op[i + 1]; s_v.vale[i] = s_v.vale[i + 1]; s_v.n = 3; s_v.sel = g_aj.res == 0 ? 0 : g_aj.res == 2 ? 1 : g_aj.res == 4 ? 2 : -1; }
         }
         txt(T(NOME_VIDEO[k]), MA_X + 32, y, 19, 1, C_MUTE, 0);
-        opcoes(MA_X + 32 - (s_v.sel == 0 ? 0 : 15), y + 30, 46, 21, 0);
-        if (k < N_VIDEO - 1) tela_linha(MA_X + 32, y + 93.5f, MA_X + MA_W - 32, y + 93.5f, 1.5f, C_LINHA);
+        int red = 0;
+        const char *note = k == 1 ? rate_note(&red) : NULL;
+        if (note) {   /* beside the name: there is no room under it */
+            const float x = MA_X + 32 + tela_medir(T(NOME_VIDEO[k]), 19, 1) + 12;
+            if (red) warning(note, x, y, 18);
+            else txt(note, x, y, 18, 0, C_MUTE, 0);
+        }
+        if (k == V_BRIGHT) { barra_volume(1, MA_X + 46, y + 50, 300); bar_percent(1, MA_X + MA_W - 32, y + 42, 21); }
+        else opcoes(MA_X + 32 - (s_v.sel == 0 ? 0 : 15), y + 30, 46, 21, 0);
+        if (k < N_VIDEO - 1) tela_linha(MA_X + 32, y + 90.5f, MA_X + MA_W - 32, y + 90.5f, 1.5f, C_LINHA);
     }
 }
 
@@ -1803,6 +1853,8 @@ static void clicar(const alvo_t *a)
         case 0:
             g_aj.qual = v ? 3 : 0;
             if (v) g_aj.kbps = BIT[v - 1];
+            if (!v) g_aj.wifi_unlocked = 0;
+            else if (!rede_no_cabo()) g_aj.wifi_unlocked = g_aj.kbps > 100000;
             s_corte = 0;
             video_mandar_kbps(ajuste_kbps());
             break;
@@ -1952,12 +2004,15 @@ static int raio_em_volta(const float o[3], const float d[3], float *ang, float *
 static struct { int mao; float ang, alt; double antes_ms; } s_pega = {.mao = -1};
 
 static int s_vol_mao = -1;   /* a mao que esta arrastando o volume */
+static int s_vol_which;      /* or the brightness: 1 */
 static void volume_em(float x)
 {
-    int v = (int)lroundf((x - s_vol.x) / s_vol.w * 20.0f) * 5;   /* de 5 em 5 */
-    v = v < 0 ? 0 : v > 100 ? 100 : v;
-    if (v == g_aj.p.volume) return;
-    g_aj.p.volume = v;
+    const int lo = bar_min(s_vol_which), hi = bar_max(s_vol_which);
+    int *now = s_vol_which ? &g_aj.p.brightness : &g_aj.p.volume;
+    int v = lo + (int)lroundf((x - s_vol[s_vol_which].x) / s_vol[s_vol_which].w * (float)(hi - lo) / 5.0f) * 5;   /* de 5 em 5 */
+    v = v < lo ? lo : v > hi ? hi : v;
+    if (v == *now) return;
+    *now = v;
     entrada_toque(s_vol_mao, 0.12f);
 }
 
@@ -2286,7 +2341,7 @@ static void teste_acabou(void)
     if (!g_teste.cabo && g_teste.buraco > 100 && i > 0) i--;   /* muita banda, mas com pausas: um passo a menos */
     if (g_teste.cabo) g_aj.teto_cabo = op[i];
     else g_aj.teto_wifi = op[i];
-    g_aj.qual = s_corte = 0;
+    g_aj.qual = s_corte = g_aj.wifi_unlocked = 0;
     ajustes_gravar();
     video_mandar_kbps(ajuste_kbps());
     recado(T_TESTE_FEITO);
@@ -2327,7 +2382,8 @@ void menu_quadro(const float cab_pos[3], const float cab_q[4], const float mira_
     const int est = g_bib.estado, ja_aberto = M.abrindo[0] && !strcmp(g_bib.aberto, M.abrindo);
     memcpy(no_ps5, g_bib.aberto, 16);
     pthread_mutex_unlock(&g_bib.trava);
-    if (strcmp(no_ps5, s_jogo) && (no_ps5[0] || !vivo)) { memcpy(s_jogo, no_ps5, 16); ctl_load(); }
+    if (strcmp(no_ps5, s_jogo) && (no_ps5[0] || !vivo)) { memcpy(s_jogo, no_ps5, 16); ctl_load(); s_rate_at_start = 0; }
+    if (vivo && !s_rate_at_start) s_rate_at_start = ajuste_kbps();
     if (vivo && !s_vivo) {   /* o jogo comecou a chegar: o menu sai da frente */
         if (!s_queda) {   /* voltar de uma queda nao e outra sessao, nem fecha o que a pessoa abriu */
             if (s_carregando && s_opac > 0.5f) s_solta = 0.001f;
@@ -2456,6 +2512,7 @@ void menu_quadro(const float cab_pos[3], const float cab_q[4], const float mira_
             }
             if (gat[m] < 0.35f) { s_vol_mao = -1; ajustes_gravar(); }
             ht = A_VOLUME;
+            ha = s_vol_which;
         } else if (acertou) {
             s_cursor[0] = x / g.lw;
             s_cursor[1] = y / g.lh;
@@ -2475,7 +2532,7 @@ void menu_quadro(const float cab_pos[3], const float cab_q[4], const float mira_
                     s_pega.alt = alt - s_lugar[1];
                     s_pega.antes_ms = agora_ms();
                 }
-            } else if (gat[m] > 0.55f && s_gat_antes[m] <= 0.55f && a && a->tipo == A_VOLUME) { s_vol_mao = m; volume_em(x); }
+            } else if (gat[m] > 0.55f && s_gat_antes[m] <= 0.55f && a && a->tipo == A_VOLUME) { s_vol_mao = m; s_vol_which = a->a; volume_em(x); }
             else if (gat[m] > 0.55f && s_gat_antes[m] <= 0.55f && a) clicar(a);
         }
     }

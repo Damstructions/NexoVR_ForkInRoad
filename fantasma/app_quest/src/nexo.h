@@ -71,12 +71,16 @@ extern teste_t g_teste;
 void biblio_testar(void);
 
 /* -- menu.c ---------------------------------------------------------------------------- */
+#define BRIGHT_MIN 50
+#define BRIGHT_MAX 200
 typedef struct {
     int nitidez, volume, cores;   /* 0..2; 0..100; 0 naturais, 1 vivas */
+    int brightness;               /* percent of the game picture's own: BRIGHT_MIN..BRIGHT_MAX */
 } perfil_t;
 typedef struct {
     perfil_t p;
     int qual;                 /* 0 automatica, 3 a que a pessoa escolheu (kbps) */
+    int wifi_unlocked;        /* 1 = the person picked more than 100 Mbps while on Wi-Fi; picked on the cable, Wi-Fi stays at 100 */
     int kbps, teto_wifi, teto_cabo, hz, vibrar, ambiente, lingua, sessoes, lembrete;   /* teto_*: o que o teste de conexao achou */
     int programa;             /* 1 = a compressao por programa no PS5 em vez do chip */
     int res, nivel, teto;     /* tela do app: 0 automatica, 1..4; nivel: onde a automatica parou; teto: ate onde ja se sabe que da */
@@ -93,6 +97,7 @@ void ajustes_gravar(void);
 float ajuste_nitidez(void);
 int ajuste_kbps(void);        /* a taxa do caminho em uso: cabo ou Wi-Fi */
 float ajuste_volume(void);
+float ajuste_brightness(void);   /* 1 = as the game sent it */
 void ajuste_cor(float cor[3]);   /* brilho somado, contraste, saturacao */
 
 /* -- principal.c: o aparelho e as medidas dos ultimos 5 s --------------------------------- */
