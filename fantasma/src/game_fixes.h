@@ -30,7 +30,7 @@ static const game_fixes_t k_game_fixes[] = {
      * EVERY_CENTRE: it asks for a second centre 48 ms after the first, and may wait for it. HAND_MOTION: the same engine as
      * Resident Evil 4. FULL_STICKS: it took turns to the right half of the time and to the left almost never, though the log shows
      * every push reaching it; the left one never read below 1 (Othervisor gives 0), and a third of the right ones stopped short of
-     * 255. Known to help on a console: VR_START, CLEAR_PANELS. FULL_STICKS is still to be confirmed.
+     * 255. Known to help on a console: VR_START, CLEAR_PANELS, FULL_STICKS.
      * The system's TV picture of VR used to be refused here (bit 32, as Othervisor does), while NexoVR kept drawing in the 95 MB the
      * game gave for it. A game told no may use that memory again: the map was jumbled, and the settings, the Key Items and the health
      * bar were missing (William, 2027-01-02). Now it is told yes, as every other game is. */
