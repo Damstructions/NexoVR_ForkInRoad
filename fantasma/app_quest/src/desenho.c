@@ -194,7 +194,7 @@ int desenho_iniciar(void)
     u_le.recorte = glGetUniformLocation(s_le, "recorte");
     u_le.cx = glGetUniformLocation(s_le, "cx");
 #define U(n) u_im.n = glGetUniformLocation(s_im, #n)
-    U(p); U(v); U(giros); U(agora); U(tans); U(olho); U(cod); U(s); U(recorte); U(centro); U(alto); U(y0); U(nit); U(srgb); U(px); U(luz); U(fino); U(cor);
+    U(p); U(v); U(giros); U(agora); U(tans); U(olho); U(cod); U(s); U(recorte); U(centro); U(alto); U(y0); U(nit); U(srgb); U(px); U(luz); U(fino); U(bright); U(cor);
 #undef U
     u_pl.p = glGetUniformLocation(s_pl, "p");
     u_pl.v = glGetUniformLocation(s_pl, "v");
