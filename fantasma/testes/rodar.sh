@@ -20,6 +20,10 @@ gcc -std=gnu11 -Wall -Wextra -fsanitize=address,undefined -O1 -g teste_abertura.
 ../build/testes/teste_abertura
 gcc -std=gnu11 -Wall -Wextra -fsanitize=address,undefined -O1 -g teste_aparelho.c -o ../build/testes/teste_aparelho
 ../build/testes/teste_aparelho
+# every setting of the picture's program is looked up: one that is not stays 0 there, and a brightness of 0 is a black picture
+for n in $(sed -n 's/^static struct { GLint \(.*\); } u_im;.*/\1/p' ../app_quest/src/desenho.c | tr -d ','); do
+    grep -q "U($n);" ../app_quest/src/desenho.c || { echo "FALHOU: desenho.c never looks up u_im.$n"; exit 1; }
+done
 gcc -std=gnu11 -Wall -Wextra -fsanitize=address,undefined -O1 -g teste_offset.c -o ../build/testes/teste_offset -lm
 ../build/testes/teste_offset
 gcc -std=gnu11 -Wall -Wextra -fsanitize=address,undefined -O1 -g teste_pad_haptics.c -o ../build/testes/teste_pad_haptics -lm
