@@ -206,9 +206,7 @@ static int h_sceHmd2ReprojectionEnableMirroring(const void *p)
     if (p && s_espelho_pedido)       /* {area de trabalho, imagens da TV} */
         esp_oferecer(OF_DO_ESPELHO, ((void *const *)p)[1], OF_ESPELHO);
 #endif
-    if (fan_fixes & FIX_OWN_TV)
-        return (int)0x8A720009;      /* refused as Othervisor does (bps2414, GPL-3.0-or-later, ps5/libraries/hmd2.c); the memory above stays ours to use */
-    return 0;                        /* dizemos sim: quem desenha a TV e o espelho.c */
+    return 0;                        /* dizemos sim: quem desenha a TV e o espelho.c. Never no: the game could use that memory again */
 }
 static int h_sceHmd2ReprojectionSetRenderConfig(uint64_t a, uint64_t b, uint64_t c)
 {

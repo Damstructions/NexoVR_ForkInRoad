@@ -8,3 +8,7 @@ gcc -std=gnu11 -w -O1 -g -fsanitize=address -msse2 -DFAN_FRAME_US_PADRAO=16667u 
     -Wl,--unresolved-symbols=ignore-all -o ../build/testes/teste_memoria -lm -lpthread
 ASAN_OPTIONS=detect_leaks=0 ../build/testes/teste_memoria
 ASAN_OPTIONS=detect_leaks=0 ../build/testes/teste_memoria folga
+# the test builds (READER=1), which watch the memory around our images
+gcc -std=gnu11 -w -O1 -g -fsanitize=address -msse2 -DFAN_READER -DFAN_FRAME_US_PADRAO=16667u -I../src -I../modulo teste_memoria.c ../src/fantasma.c \
+    -Wl,--unresolved-symbols=ignore-all -o ../build/testes/teste_memoria_reader -lm -lpthread
+ASAN_OPTIONS=detect_leaks=0 ../build/testes/teste_memoria_reader

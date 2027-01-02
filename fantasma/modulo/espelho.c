@@ -159,6 +159,49 @@ void esp_devolver_memoria(int da_tela)
 }
 
 #ifdef FAN_MEDIR_CODIFICADOR
+#ifdef FAN_READER
+/* Test builds: does the game write in the memory it gave us? Our images leave some of it over; half of that goes before them, half
+ * after, filled with a pattern and looked at once a second, a word in each 1 KiB. */
+static struct { uint32_t *p; size_t n; } s_guard[2];
+static uint32_t guard_word(const uint32_t *p) { return 0x4e58a500u ^ (uint32_t)((uintptr_t)p >> 6); }
+static void guard_set(uint8_t *ini, size_t n, uint8_t *used, size_t used_n)
+{
+    s_guard[0].p = (uint32_t *)(void *)ini, s_guard[0].n = (size_t)(used - ini) / 4;
+    s_guard[1].p = (uint32_t *)(void *)(used + used_n), s_guard[1].n = (size_t)(ini + n - used - used_n) / 4;
+    for (int i = 0; i < 2; i++) {
+        for (size_t k = 0; k < s_guard[i].n; k += 256)
+            s_guard[i].p[k] = guard_word(s_guard[i].p + k);
+        limpar_cache(s_guard[i].p, s_guard[i].n * 4);
+    }
+    fan_host_log("layers: watching %u + %u KiB of the game's memory around our images", (unsigned)(s_guard[0].n >> 8), (unsigned)(s_guard[1].n >> 8));
+}
+static unsigned guard_look(void)
+{
+    unsigned all = 0;
+    static unsigned said, before[2];
+    for (int i = 0; i < 2; i++) {
+        unsigned hit = 0;
+        uint32_t first = 0, *where = NULL;
+        for (size_t k = 0; k < s_guard[i].n; k += 256) {
+            uint32_t *p = s_guard[i].p + k;
+            __builtin_ia32_clflush(p);
+            __builtin_ia32_mfence();
+            const uint32_t v = *(volatile uint32_t *)p;
+            if (v == guard_word(p))
+                continue;
+            if (!hit++)
+                first = v, where = p;
+        }
+        if (hit != before[i] && said++ < 20)       /* what it wrote stays: it may need it */
+            fan_host_log("layers: THE GAME WROTE in the memory we draw in, %s our images: %u of %u KiB, first at %p: %08x", i ? "after" : "before",
+                         hit, (unsigned)(s_guard[i].n >> 8), (void *)where, first);
+        before[i] = hit;
+        all += hit;
+    }
+    return all;
+}
+#endif
+
 /* As imagens na memoria do jogo; o controle (marcas que a GPU do jogo tambem escreve) fica sempre em memoria nossa. */
 static int reservar_no_jogo(void)
 {
@@ -189,12 +232,23 @@ static int reservar_no_jogo(void)
         for (int g = chip_permitido() ? 2 : 1; g >= 0 && !feito; g--) {
             const size_t st = g > 1 ? STREAM4K_LARG * STREAM4K_ALT * 3u / 2u : g ? STREAM60_LARG * STREAM60_ALT * 3u / 2u : STREAM_LARG * STREAM_ALT * 3u / 2u;
             void *tv[NTV];
-            if (oferta_dividir(s_of[f].p, s_of[f].n, NTV, NSTREAM, st, tv, e.imagem + NTV) != 0)
+            uint8_t *de = s_of[f].p;
+            const size_t usa = NTV * OF_TV + NSTREAM * OF_64K(st);
+#ifdef FAN_READER
+            if (s_of[f].n > usa)
+                de += (s_of[f].n - usa) / 2 & ~0xffffull;
+#endif
+            if (oferta_dividir(de, s_of[f].n - (size_t)(de - s_of[f].p), NTV, NSTREAM, st, tv, e.imagem + NTV) != 0)
                 continue;
             for (int i = 0; i < NTV; i++)
                 e.img1080[i] = e.imagem[i] = tv[i];
             e.cabe60 = g;
             chip_cabe(g);
+#ifdef FAN_READER
+            guard_set(s_of[f].p, s_of[f].n, de, usa);
+#else
+            (void)usa;
+#endif
             __atomic_store_n(&e.do_jogo, 1 + f, __ATOMIC_RELEASE);
             feito = 1;
             fan_host_log("espelho: imagens na memoria do jogo, %p, %llu MiB (nivel %d)", (void *)s_of[f].p, (unsigned long long)(s_of[f].n >> 20), g);
@@ -1533,6 +1587,10 @@ static void *trabalho(void *x)
             static uint64_t olhou;
             if (agora - olhou >= 1000000 && r_sceKernelOpen && r_sceKernelClose) {
                 olhou = agora;
+#ifdef FAN_READER
+                if (__atomic_load_n(&e.do_jogo, __ATOMIC_ACQUIRE))
+                    guard_look();
+#endif
                 unsigned v = 0;
                 char nome[] = "/data/nexovr/v1";
                 for (unsigned b = 1; b <= 8; b <<= 1) {
