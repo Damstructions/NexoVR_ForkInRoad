@@ -118,6 +118,16 @@ int main(int argc, char **argv)
         const int antes = s_comprimidos;
         quadros(30);
         CHECK(s_comprimidos - antes > 5);
+#ifdef FAN_READER
+        usleep(100000);                                             /* our images never touch what is watched; the game's writes show */
+        CHECK(s_guard[0].n && s_guard[1].n && s_guard[1].p + s_guard[1].n == (void *)(s_jogo + OF_ESPELHO));
+        for (int i = 0; i < NTV + NSTREAM; i++)
+            memset(e.imagem[i], 0xff, i < NTV ? OF_TV : STREAM4K_LARG * STREAM4K_ALT * 3 / 2);
+        CHECK(guard_look() == 0);
+        memset(s_jogo + 0x5000, 0, 2048);
+        memset(s_jogo + OF_ESPELHO - 1024, 0, 1024);
+        CHECK(guard_look() == 3);
+#endif
         /* o jogo sai do VR no meio dos quadros e apaga a memoria no mesmo instante */
         fan_sceHmd2ReprojectionDisableVrMode();
         esp_devolver_memoria(OF_DO_ESPELHO);

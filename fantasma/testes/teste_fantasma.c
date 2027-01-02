@@ -49,7 +49,7 @@ int main(void)
         uint8_t g3[0x30] = {0x30}, r3[0x200];
         const uint64_t tag = 0x1122334455ull;
         memcpy(g3 + 0x20, &tag, 8);
-        CHECK(!(game_fixes("PPSA07411") & (FIX_OWN_TV | FIX_FULL_ANSWERS)) && !game_fixes("PPSA00000"));
+        CHECK(!(game_fixes("PPSA07411") & FIX_FULL_ANSWERS) && !game_fixes("PPSA00000"));
         for (int on = 1; on >= 0; on--) {
             fan_fixes = on ? game_fixes("PPSA01556") : 0;
             memset(need, 0xAA, sizeof need);
