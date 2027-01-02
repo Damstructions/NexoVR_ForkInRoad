@@ -17,6 +17,8 @@
  * The player's bare hands, once per Quest frame while at least one is seen, 80 bytes:
  *   0 "FANP"  4 seq u32  8 session u32  12 u16 (1 left palm seen, 2 right palm seen)
  *   16 clock  24 left palm f32x3  36 right palm f32x3 (m, same space as the head)
+ * Where the player looks, once per Quest frame while the headset sees the eyes, 80 bytes:
+ *   0 "FANG"  4 seq u32  8 session u32  16 clock  24 direction f32x3 (unit, in the head's space: x right, y up, -z ahead)
  * Resposta de 16 bytes: "FANR", seq, sessao, recebidos. */
 #pragma once
 #include "fantasma.h"
@@ -47,6 +49,8 @@ int  cab_controle(const uint8_t *b, size_t n, uint64_t agora_us);   /* 1 = aceit
 int  cab_controle_at(int lado, uint64_t t_us, fan_controle *o);      /* para fan_set_controles */
 int  cab_palms(const uint8_t *b, size_t n, uint64_t agora_us);      /* 1 = accepted */
 int  cab_palm_at(int side, float pos[3]);              /* 1 = seen in the last 150 ms; in the game's space, like cab_pose */
+int  cab_gaze(const uint8_t *b, size_t n, uint64_t agora_us);       /* 1 = accepted */
+int  cab_gaze_at(float dir[3]);                        /* always a unit direction, in the head's space; 1 = the eyes are followed, 0 = straight ahead */
 /* Liga para a ponte; o arquivo tem so o IP do PC, e e relido a cada tentativa. 0 = ok. */
 uint32_t cab_seq(void);                                /* o pacote da ultima pose entregue */
 /* O pacote da pose que um quadro usou de fato (achada pela rotacao que o jogo devolveu na camada). */

@@ -213,7 +213,10 @@ static int h_sceHmd2ReprojectionSetRenderConfig(uint64_t a, uint64_t b, uint64_t
     fan_sceHmd2ReprojectionSetRenderConfig(a, b, c);
     return 0;                        /* qualquer taxa; o ritmo continua 60 */
 }
-/* Onde a pessoa olha, para a nitidez acompanhar: {tamanho 0x18, estado, ...}; estado 1 = nao sei, use o centro */
+/* Onde a pessoa olha, para a nitidez acompanhar: {tamanho 0x18, estado, ...}; estado 1 = nao sei, use o centro.
+ * The name, sceHmd2GazeGetResultForFoveatedRendering, comes from its NID. State 0 with a unit direction at +8, as in the
+ * answer below, comes from Othervisor (bps2414, GPL-3.0-or-later, ps5/libraries/hmd2.c); +0x14 is not known and stays 0.
+ * A READER build logs the code that reads it. */
 static void olhar_disse(int i, const char *nome, const void *p, const void *o)
 {
     static uint8_t disse[4];
@@ -223,24 +226,31 @@ static void olhar_disse(int i, const char *nome, const void *p, const void *o)
 }
 static int h_olhar(const void *p, uint32_t *o)
 {
-    olhar_disse(0, "retc+-uRMhk", p, o);
-    if (o && o[0] == 0x18 && fan_fixes & FIX_FULL_ANSWERS) {
-        /* looking straight ahead, with nothing left from before (Othervisor, bps2414, GPL-3.0-or-later, ps5/libraries/hmd2.c) */
-        const float ahead = -1.0f;
+    olhar_disse(0, "sceHmd2GazeGetResultForFoveatedRendering (retc+-uRMhk)", p, o);
+#ifdef FAN_READER
+    extern void fan_reader(const char *what, const void *back);
+    fan_reader("foveated gaze", __builtin_return_address(0));
+#endif
+    float dir[3];
+    if (o && o[0] == 0x18 && (cab_gaze_at(dir) || fan_fixes & FIX_FULL_ANSWERS)) {
         memset(o + 1, 0, 0x14);
-        memcpy(o + 4, &ahead, 4);
+        memcpy(o + 2, dir, sizeof dir);
     } else if (o && o[0] == 0x18)
         o[1] = 1;
     return 0;
 }
 /* sceHmd2GazeGetResult(pedido {tam 0x10, aparelho}, resposta {tam 0x38, ...}): o rastreio dos olhos.
- * Sempre valido, com o olho reto em frente.
+ * Sempre valido: the headset's own gaze (cab_gaze_at) while it sees the eyes, e reto em frente sem isso.
  * Trecho conhecido (PS5VR app_vr_gaze_dir e Ghost VR psvr2_gaze, lidos no
  * aparelho de verdade): +4 estado 0 = ok, +0x10 1 = valido, +0x14 direcao unitaria no espaco do headset
  * (-z = frente). +8 = instante em us: suposicao nossa. O resto (0x20..0x37) nao e conhecido: vai zero. */
 static int h_sceHmd2GazeGetResult(const uint32_t *p, uint8_t *o)
 {
     olhar_disse(1, "sceHmd2GazeGetResult (lAoFUedcfqA)", p, o);
+#ifdef FAN_READER
+    extern void fan_reader(const char *what, const void *back);
+    fan_reader("gaze", __builtin_return_address(0));
+#endif
     if (!o)
         return FAN_ERROR;
     uint32_t tam = *(const uint32_t *)o;
@@ -248,13 +258,17 @@ static int h_sceHmd2GazeGetResult(const uint32_t *p, uint8_t *o)
         tam = 0x38;                  /* o tamanho da API; o jogo nao disse outro */
     memset(o + 4, 0, tam - 4);
     const uint64_t agora = fan_host_now_us();
-    const float frente[3] = {0.0f, 0.0f, -1.0f};   /* para quem le sem olhar o "valido" */
+    float dir[3];
+    const int segue = cab_gaze_at(dir);
     memcpy(o + 8, &agora, 8);
     *(uint32_t *)(o + 0x10) = 1;
-    memcpy(o + 0x14, frente, sizeof frente);
-    static int vezes;
-    if (__atomic_add_fetch(&vezes, 1, __ATOMIC_RELAXED) == 600)
-        fan_host_log("olhar: 600 respostas do olho no centro (tam 0x%x)", tam);
+    memcpy(o + 0x14, dir, sizeof dir);
+    static unsigned reads, followed;
+    if (segue)
+        __atomic_add_fetch(&followed, 1, __ATOMIC_RELAXED);
+    const unsigned n = __atomic_add_fetch(&reads, 1, __ATOMIC_RELAXED);
+    if (n == 600 || n % 20000 == 0)
+        fan_host_log("gaze: %u answers to the game, %u with the eyes followed (size 0x%x)", n, __atomic_load_n(&followed, __ATOMIC_RELAXED), tam);
     return 0;
 }
 static int h_sceHmd2InternalGazeStart(void) { olhar_disse(2, "sceHmd2InternalGazeStart", 0, 0); return 0; }

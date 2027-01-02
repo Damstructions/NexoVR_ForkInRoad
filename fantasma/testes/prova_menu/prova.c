@@ -52,6 +52,7 @@ int video_altura(void) { return 2160; }
 int video_e_hevc(void) { return 1; }
 double desenho_silencio(double a) { (void)a; return 0; }
 float entrada_segura(void) { return 0; }
+int entrada_has_gaze(void) { return 1; }
 int entrada_recentrou(void) { return 0; }
 void entrada_recentrar(void) {}
 void entrada_toque(int m, float f) { (void)m; (void)f; }
