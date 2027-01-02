@@ -33,7 +33,8 @@ static const game_fixes_t k_game_fixes[] = {
      * 255. Known to help on a console: VR_START, CLEAR_PANELS, FULL_STICKS.
      * The system's TV picture of VR used to be refused here (bit 32, as Othervisor does), while NexoVR kept drawing in the 95 MB the
      * game gave for it. A game told no may use that memory again: the map was jumbled, and the settings, the Key Items and the health
-     * bar were missing (William, 2027-01-02). Now it is told yes, as every other game is. */
+     * bar were missing (William, 2027-01-02). Told yes, as every other game
+     * is, all of them are back (the same day). */
     {"PPSA01556", FIX_VR_START | FIX_FULL_ANSWERS | FIX_PSVR2_VIEW | FIX_FLAT_SCENES | FIX_ALL_LAYERS |
                   FIX_CLEAR_PANELS | FIX_FULL_STICKS | FIX_EVERY_CENTRE | FIX_HAND_MOTION},
 };
