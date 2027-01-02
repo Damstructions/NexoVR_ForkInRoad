@@ -2,6 +2,7 @@
  * Copyright (C) 2026 LPZ (NexoVR) and the authors credited below and in CREDITS.md. Additional terms: see NOTICE.md
  * Ver fantasma.h. */
 #include "fantasma.h"
+#include "full_stick.h"
 
 #include <math.h>
 #include <pthread.h>
@@ -196,11 +197,12 @@ static int refuse(const char *what)
 int fan_sceHmd2Initialize(const void *param) { (void)param; FIRST("Hmd2Initialize"); return 0; }
 int fan_sceHmd2Terminate(void) { FIRST("Hmd2Terminate"); return 0; }
 
+static int s_user = 0x10000000;      /* who wears the headset: the console's first user until the game says */
 int fan_sceHmd2Open(int user_id, int type, int index, const void *param)
 {
     (void)param;
     FIRST("Hmd2Open tipo %d indice %d", type, index);
-    (void)user_id;
+    s_user = user_id;
     return FAN_HMD_HANDLE;
 }
 
@@ -226,6 +228,8 @@ int fan_sceHmd2GetDeviceInformation(void *info)
     const uint32_t tela[3] = {4000, 2040, 0x104015b3u};
     memset(b, 0, 28);
     memcpy(b + 8, tela, sizeof tela);
+    if (fan_fixes & FIX_FULL_ANSWERS)
+        memcpy(b + 4, &s_user, 4);
     b[20] = 1;                       /* na cabeca */
     b[21] = 63;                      /* distancia entre os olhos, mm */
     const float imagem = 2.0f;       /* a que distancia a imagem aparece, m */
@@ -251,6 +255,32 @@ void fan_campo(float k[4])
 {
     static float s[4];
     static int feito;
+    if (fan_fixes & FIX_PSVR2_VIEW) {
+        /* The numbers, and the rule that a game may count on them, are Othervisor's (bps2414, GPL-3.0-or-later, ps5/libraries/hmd2.c
+         * and stream_link.c). What the headset shows beyond this stays black. */
+        static float view[4] = {1.84177089f, 0.947190642f, 1.32898104f, 1.32898104f};
+        /* Toward the nose a PS VR2 stops at 43 degrees. A headset that shows more had one eye black there: in Village's settings,
+         * the panels on the right were missing from the left eye (William, 2027-01-01). So that side goes as far as the headset,
+         * up to what a PS VR2 has on the other side. Decided once, as below. */
+        static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+        static int told;
+        pthread_mutex_lock(&lock);
+        if (!told++) {
+            float nose = 1.34f;
+#ifndef FAN_SEM_REDE
+            cab_visao v;
+            cab_ver_visao(&v);
+            if (v.tan[1] > 0.1f)
+                nose = v.tan[1];
+#endif
+            if (nose > view[1])
+                view[1] = nose < view[0] ? nose : view[0];
+            fan_host_log("campo dito ao jogo: the view of a PS VR2, %.3f toward the nose", (double)view[1]);
+        }
+        memcpy(k, view, sizeof view);
+        pthread_mutex_unlock(&lock);
+        return;
+    }
     if (!feito) {
         static const float padrao[4] = {1.25f, 1.34f, 1.34f, 1.44f};
         memcpy(s, padrao, sizeof s);
@@ -542,6 +572,8 @@ static uint8_t medir_painel(const uint8_t *painel, float ta[2][4], float re[2][4
         re[e][3] = (float)u[9] / (float)u[3];
     }
     /* +0x30, do proprio jogo: 1 = cor ja multiplicada pelo alfa, 0 = cor inteira, 2 = sem transparencia */
+    if (fan_fixes & FIX_CLEAR_PANELS && painel[0x30] == 2)
+        return 1;
     return painel[0x30] == 1 ? 1 : painel[0x30] == 0 ? 2 : 3;
 }
 
@@ -761,6 +793,24 @@ int fan_sceHmd2ReprojectionSetParam(uint32_t buffer, uint64_t frame, const void 
         }
         if (cima) {
             memcpy(q->tan2, cima + 0x48, 32);
+            if (fan_fixes & FIX_ALL_LAYERS) {    /* for the log: where each eye's piece of both eye pairs is, when it changes */
+                static uint32_t seen[2][26];
+                static int told;
+                for (int k = 0; k < 2; k++) {
+                    uint32_t w[26];
+                    memcpy(w, k ? cima : camada, sizeof w);
+                    if (memcmp(seen[k], w, sizeof w) && told < 40) {
+                        float f[8];
+                        told++;
+                        memcpy(seen[k], w, sizeof w);
+                        memcpy(f, w + 18, sizeof f);
+                        fan_host_log("layers: frame %llu, %s pair is number %u: left %ux%u at %u,%u of %ux%u, right %ux%u at %u,%u of %ux%u, "
+                                     "view %.3f %.3f %.3f %.3f / %.3f %.3f %.3f %.3f", (unsigned long long)frame, k ? "top" : "world", w[1], w[10], w[11],
+                                     w[12], w[13], w[2], w[3], w[14], w[15], w[16], w[17], w[4], w[5], (double)f[0], (double)f[1], (double)f[2],
+                                     (double)f[3], (double)f[4], (double)f[5], (double)f[6], (double)f[7]);
+                    }
+                }
+            }
             static int dito;
             if (!dito++) {          /* o que cada camada diz de si (formato do Ghost VR, ps4/agent/vr2.c) */
                 for (int c = 0; c < 2; c++) {
@@ -951,6 +1001,16 @@ int fan_sceVrTracker2QueryMemory(const void *param, void *out)
     if (!out)
         return refuse("QueryMemory: ponteiro nulo");
     uint32_t *o = out;
+    if (fan_fixes & FIX_FULL_ANSWERS) {
+        /* the whole answer and the sizes of a PS VR2, from Othervisor (bps2414, GPL-3.0-or-later, ps5/libraries/vrtracker2.c) */
+        const uint32_t mode = param ? ((const uint32_t *)param)[1] : 0;
+        memset(o, 0, 32);
+        o[0] = 32;
+        o[1] = (mode == 1000 ? 7u : mode == 1001 ? 3u : 32u) << 20;
+        o[2] = 0x10000;
+        fan_host_log("[falso] VrTracker2QueryMemory: mode %u, %u MiB", mode, o[1] >> 20);
+        return 0;
+    }
     o[1] = 1u << 20;
     o[2] = 0x10000;
     return 0;
@@ -1004,6 +1064,10 @@ int fan_sceVrTracker2LocateCoordinateSystem(int qual, void *pose)
     p[1] = ((qual == 1) - (fan_coordenadas == 1)) * fan_altura_olhos;
     p[7] = 1;
     memcpy(pose, p, sizeof p);
+    if (fan_fixes & FIX_FULL_ANSWERS) {      /* which system the answer is in (Othervisor, vrtracker2.c) */
+        const uint32_t em = (uint32_t)fan_coordenadas;
+        memcpy((uint8_t *)pose + 0x0c, &em, 4);
+    }
     return 0;
 }
 /* Quem joga sentado nao tem contorno: o erro que o proprio sistema usa para isso (codigo do Othervisor, bps2414,
@@ -1039,6 +1103,10 @@ static void rastreio(uint8_t *r, int32_t handle, uint32_t vale, uint64_t time)
     memcpy(r, &handle, 4);
     memcpy(r + 0x04, &vale, 4);
     memcpy(r + 0x0c, &vale, 4);
+    if (fan_fixes & FIX_FULL_ANSWERS && vale) {   /* 0xc is which system the answer is in (Othervisor, vrtracker2.c) */
+        const uint32_t em = (uint32_t)fan_coordenadas;
+        memcpy(r + 0x0c, &em, 4);
+    }
     memcpy(r + 0x10, &time, 8);
     memcpy(r + 0x18, &vale, 4);
     const uint32_t qualidade = vale ? 9 : 0;
@@ -1084,7 +1152,7 @@ int fan_sceVrTracker2GetResult(const void *param, void *result)
         /* 0xa0: o menor espaco que um app reserva para um controle. The longer request (0x30) has the longer answer, as for the
          * head below: past 0xa0 the game used to read whatever was in its memory. The two instants at 0xa0 and 0xa8 are from
          * Othervisor, by bps2414 (GPL-3.0-or-later, ps5/libraries/vrtracker2.c). */
-        const int whole = (fan_fixes & FIX_HAND_MOTION) != 0;
+        const int whole = (fan_fixes & (FIX_HAND_MOTION | FIX_FULL_ANSWERS)) != 0;
         memset(r, 0, whole && size == 0x30 ? 0x1a8 : 0xa0);
         rastreio(r, handle, c.conectado && c.rastreado, time);
         memcpy(r + 0x60, c.pos, 12);
@@ -1096,6 +1164,8 @@ int fan_sceVrTracker2GetResult(const void *param, void *result)
         const uint32_t speeds = c.conectado && c.rastreado ? 3 : 0;
         if (whole) {
             memcpy(r + 0x54, &speeds, 4);
+        }
+        if (fan_fixes & FIX_HAND_MOTION) {
             /* Where a game reads how the hand moves: speed at 0x24, acceleration at 0x30, turning speed at 0x3c, turning acceleration
              * at 0x48 (left at 0: no game seen reading it). Resident Evil 4 copies the first three into its own controller state and
              * never looks at 0x80 and 0x90, so a pump, a stab or a throw had a speed of 0. The order is that of PS VR's own result
@@ -1158,6 +1228,11 @@ int fan_sceVrTracker2GetResult(const void *param, void *result)
     memcpy(r + 0xb0, p.eye_quat[0], 16);
     memcpy(r + 0xe0, p.eye_pos[1], 12);
     memcpy(r + 0xf0, p.eye_quat[1], 16);
+    if (inteira && fan_fixes & FIX_FULL_ANSWERS) {   /* as for the controllers above: the speeds are good, and the game's own number */
+        const uint32_t speeds = 3;
+        memcpy(r + 0x54, &speeds, 4);
+        memcpy(r + 0x58, (const uint8_t *)param + 0x20, 8);
+    }
     if (inteira) {
         memcpy(r + 0x120, p.pos, 12);
         memcpy(r + 0x130, p.quat, 16);
@@ -1199,6 +1274,12 @@ static void sensores(const fan_controle *c, uint8_t *acel, uint8_t *vel, uint8_t
 /* quanto o dedo esta perto: 255 no gatilho ou no aperto encostado */
 static uint8_t perto(const fan_controle *c, uint32_t bits) { return c->gatilho && (bits & (FAN_BT_L2 | FAN_BT_R2)) ? 255 : (c->toques | c->botoes) & bits ? 255 : 0; }
 
+static void whole_sticks(fan_controle *c)
+{
+    if (fan_fixes & FIX_FULL_STICKS)
+        c->stick[0] = full_stick(c->stick[0]), c->stick[1] = full_stick(c->stick[1]);
+}
+
 /* 0x68 bytes: 0 botoes, 4 e 5 analogico, 8 e 9 gatilhos, 0xc toques, 0x40 ligado */
 int fan_scePadVrControllerReadState(int handle, void *state)
 {
@@ -1208,6 +1289,7 @@ int fan_scePadVrControllerReadState(int handle, void *state)
         return refuse("ReadState: handle ou ponteiro");
     fan_controle c;
     fan_controle_at(lado, 0, &c);
+    whole_sticks(&c);
     uint8_t *r = state;
     memset(r, 0, 0x68);
     memcpy(r, &c.botoes, 4);
@@ -1258,19 +1340,43 @@ static void two_hands(const fan_controle c[2], uint64_t now)
     pthread_mutex_unlock(&lock);
 }
 
+/* Resident Evil Village took several tries to turn left or right (see FIX_FULL_STICKS). One log line for
+ * each push of the right stick to a side, as the game was told: how far, for how long and how straight. */
+static void stick_pushes(const fan_controle *c, uint64_t now)
+{
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static uint64_t since;
+    static int far, up, side, ends, reads, said;
+    const int x = c->stick[0] - 128, y = c->stick[1] - 128, ax = x < 0 ? -x : x, ay = y < 0 ? -y : y;
+    pthread_mutex_lock(&lock);
+    if (ax > 30) {
+        if (!since) since = now, far = up = reads = ends = 0, side = x;
+        reads++;
+        ends += c->stick[0] == 0 || c->stick[0] == 255;
+        if (ax > far) far = ax;
+        if (ay > up) up = ay;
+    } else {
+        if (since && said++ < 300)
+            fan_host_log("stick: right one pushed %s to %d, %d%% up or down, %u ms, read %d times, %d of them at the end; buttons 0x%x",
+                         side < 0 ? "left" : "right", side < 0 ? 128 - far : 128 + far, up * 100 / 128, (unsigned)((now - since) / 1000), reads, ends, c->botoes);
+        since = 0;
+    }
+    pthread_mutex_unlock(&lock);
+}
+
 #ifdef FAN_READER
-/* Test builds only (READER=1 construir_residente.sh): where the game reads the controllers. residente/main.c turns each address
+/* Test builds only (READER=1 construir_residente.sh): where the game reads the controllers and the gaze. residente/main.c turns each address
  * into the few hundred bytes of code there, to see which fields of our answer the game looks at. */
 void fan_reader(const char *what, const void *back)
 {
-    static const void *seen[6];
+    static const void *seen[12];
     static uint32_t busy;
     if (__atomic_exchange_n(&busy, 1, __ATOMIC_ACQUIRE))
         return;
     int i = 0;
-    while (i < 6 && seen[i] && seen[i] != back)
+    while (i < 12 && seen[i] && seen[i] != back)
         i++;
-    if (i < 6 && !seen[i]) {
+    if (i < 12 && !seen[i]) {
         seen[i] = back;
         fan_host_log("reader of %s: 0x%llx.", what, (unsigned long long)(uintptr_t)back);
     }
@@ -1294,6 +1400,7 @@ int fan_scePadVrControllerReadCombinedState(int esq, int dir, void *state)
     memset(r, 0, 0x80);
     for (int i = 0; i < 2; i++) {
         fan_controle_at(i, 0, &c[i]);
+        whole_sticks(&c[i]);
         r[4 + 4 * i] = c[i].stick[0];
         r[5 + 4 * i] = c[i].stick[1];
         r[0x0c + i] = c[i].gatilho;
@@ -1304,6 +1411,8 @@ int fan_scePadVrControllerReadCombinedState(int esq, int dir, void *state)
     }
     const uint64_t agora_us = fan_host_now_us();
     two_hands(c, agora_us);
+    if (fan_fixes & FIX_VR_START)
+        stick_pushes(&c[1], agora_us);
     memcpy(r + 0x68, &agora_us, 8);
     const uint32_t botoes = c[0].botoes | c[1].botoes, toques = c[0].toques | c[1].toques | botoes;   /* quem aperta encosta */
     memcpy(r, &botoes, 4);
@@ -1327,8 +1436,14 @@ int fan_scePadVrControllerGetDeviceInformation(int handle, void *info)
     fan_controle c;
     fan_controle_at(lado, 0, &c);
     uint8_t *b = info;
-    memset(b, 0, 8);
+    const int whole = (fan_fixes & FIX_FULL_ANSWERS) != 0;
+    memset(b, 0, whole ? 32 : 8);
     b[7] = c.conectado != 0;
+    if (whole) {                     /* as in Othervisor (ps5/libraries/hooks.c): which hand, the stick's dead zone, and 6, 1 as well */
+        b[0] = (uint8_t)(lado + 1);
+        b[4] = 13;
+        b[6] = b[7];
+    }
     return 0;
 }
 

@@ -22,6 +22,9 @@ SteamVR's.
   distance and height change while the game shows the result, and are kept for that game only (`src/game_offsets.h`). Quest has it too.
 - **Hand tracking is off:** SteamVR makes hands up from the controllers, and the app would take them for bare hands and switch the
   controllers off.
+- **Eye tracking:** the game gets where the player looks (`FANG`, `../src/cabeca.h`), through `XR_EXT_eye_gaze_interaction`. It is on
+  wherever the runtime says the headset follows the eyes, so a Quest 3 or 3S, which cannot, keeps "straight ahead". Off switch: Settings,
+  Advanced. A Quest Pro also needs a permission that the app does not ask for yet.
 - **Picture:** starts at 2304x2534 per eye and adjusts by measurement. If SteamVR refuses foveated images, it goes on without them.
 - **Video:** if Android offers only decoders that run on the CPU, it asks the PS5 for the software encoder and at most 30 Mbps.
 - "Your room" is hidden: SteamVR has no `XR_FB_passthrough`.
@@ -62,7 +65,7 @@ Where Lepton keeps that folder in SteamOS depends on how the app was started. In
 ## Sources
 
 - https://partner.steamgames.com/doc/steamhardware/steamframe/input
-- https://partner.steamgames.com/doc/steamframe/engines/custom
+- https://partner.steamgames.com/doc/steamframe/engines/custom (also eye tracking)
 - https://partner.steamgames.com/doc/steamhardware/steamframe/adb_lepton
 - https://github.com/saphid/frame-control/blob/main/docs/vr-apks.md
 - https://mixed-news.com/en/valve-steam-frame-lepton-hardware-video-decoder-work-item/

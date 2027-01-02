@@ -54,7 +54,7 @@ static const char *VS_IMAGEM =
 
 static const char *FS_IMAGEM =
     "uniform mediump samplerExternalOES s;uniform vec2 recorte;uniform int olho;uniform vec4 tans;\n"
-    "uniform float centro,alto,y0,nit,srgb,luz,fino;uniform vec3 cor;uniform vec2 px;in vec2 c;out vec4 o;\n"
+    "uniform float centro,alto,y0,nit,srgb,luz,fino,bright;uniform vec3 cor;uniform vec2 px;in vec2 c;out vec4 o;\n"
     "vec3 tx(vec2 q){return texture(s,q*recorte).rgb;}\n"
     /* realce adaptativo fraco (a ideia do CAS da AMD, conta escrita aqui): age menos onde ja ha contraste */
     /* leitura cubica (Catmull-Rom em 5 leituras): a simples borra os riscos finos ao ampliar */
@@ -83,6 +83,8 @@ static const char *FS_IMAGEM =
     /* fora da imagem: repete a beira e escurece em ~12 graus. Riscos esticados chamavam a atencao num giro rapido */
     "  vec2 f=max(vec2(c.x-t.y,c.y-t.w),vec2(-c.x-t.x,-c.y-t.z));float b=1.-smoothstep(0.,.24,max(f.x,f.y));\n"
     "  if(cor!=vec3(0.,1.,1.)){r=(r-.5)*cor.y+.5+cor.x;r=clamp(mix(vec3(dot(r,vec3(.2126,.7152,.0722))),r,cor.z),0.,1.);}\n"
+    /* brightness: darker is a plain scale; brighter lifts the dark parts most and keeps white at white, so nothing is cut */
+    "  if(bright!=1.)r*=bright<1.?vec3(bright):bright/(1.+(bright-1.)*r);\n"
     "  o=vec4(mix(r,linear(r),srgb)*luz*b,1.);}\n";
 
 static const char *VS_PLACA =
@@ -132,7 +134,7 @@ static GLuint programa(const char *vcab, const char *vs1, const char *vs2, const
 
 static GLuint s_le, s_im, s_pl, s_vao;
 static struct { GLint s, recorte, cx; } u_le;
-static struct { GLint p, v, giros, agora, tans, olho, cod, s, recorte, centro, alto, y0, nit, srgb, px, luz, fino, cor; } u_im;
+static struct { GLint p, v, giros, agora, tans, olho, cod, s, recorte, centro, alto, y0, nit, srgb, px, luz, fino, bright, cor; } u_im;
 static struct { GLint p, v, s, srgb; } u_pl;
 static GLuint s_cod_tex, s_cod_fb, s_placa_tex;
 
@@ -192,7 +194,7 @@ int desenho_iniciar(void)
     u_le.recorte = glGetUniformLocation(s_le, "recorte");
     u_le.cx = glGetUniformLocation(s_le, "cx");
 #define U(n) u_im.n = glGetUniformLocation(s_im, #n)
-    U(p); U(v); U(giros); U(agora); U(tans); U(olho); U(cod); U(s); U(recorte); U(centro); U(alto); U(y0); U(nit); U(srgb); U(px); U(luz); U(fino); U(cor);
+    U(p); U(v); U(giros); U(agora); U(tans); U(olho); U(cod); U(s); U(recorte); U(centro); U(alto); U(y0); U(nit); U(srgb); U(px); U(luz); U(fino); U(bright); U(cor);
 #undef U
     u_pl.p = glGetUniformLocation(s_pl, "p");
     u_pl.v = glGetUniformLocation(s_pl, "v");
@@ -420,6 +422,7 @@ void desenho_imagem(int olho, const float p[16], const float v[9], const float a
     glUniform3fv(u_im.cor, 1, cor);
     glUniform1f(u_im.nit, ajuste_nitidez());
     glUniform1f(u_im.luz, s_luz);
+    glUniform1f(u_im.bright, ajuste_brightness());
     glUniform1f(u_im.fino, 1.0f);
     /* a imagem ja vem em sRGB: gravar como esta poupa a conta de ida (3 potencias por ponto) e a de volta */
     static int direto = -1;

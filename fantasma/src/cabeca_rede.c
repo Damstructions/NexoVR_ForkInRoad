@@ -3,7 +3,7 @@
  * A ligacao com a ponte. Um app de PS5 nao pode escutar (bind devolve EACCES,
  * medido no 13.60), mas pode ligar para fora: ele chama o PC, e a cabeca volta
  * pela mesma ligacao. UDP primeiro; se ninguem responder, TCP, e assim por diante.
- * Do PC vem sempre 80 bytes ("FAN1", "FANC", "FANP" ou o "FANO" de resposta ao oi); daqui saem
+ * Do PC vem sempre 80 bytes ("FAN1", "FANC", "FANP", "FANG" ou o "FANO" de resposta ao oi); daqui saem
  * 16 ("FANH" = oi, "FANR" = eco) ou 64 ("FANQ", ver cabeca.h). */
 #include "cabeca.h"
 #include "prazo.h"
@@ -162,6 +162,8 @@ static unsigned conversar(const struct sockaddr_in *pc, int tcp, int anotar)
                 cab_controle(m, CAB_BYTES, chegou);
             else if (m[3] == 'P')
                 cab_palms(m, CAB_BYTES, chegou);
+            else if (m[3] == 'G')
+                cab_gaze(m, CAB_BYTES, chegou);
             else if (m[3] == 'V')
                 cab_por_visao(m, CAB_BYTES);
             else if (m[3] != 'O' && cab_pacote(m, CAB_BYTES, chegou, r))

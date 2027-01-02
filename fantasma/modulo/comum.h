@@ -31,6 +31,7 @@ typedef struct {
     uint32_t vazias;                 /* quantas respostas vazias ja tem dono */
     uint32_t quadros_vr, flips_tv, perguntas;   /* o que o jogo ja fez: imagens ao headset, a TV, "tem headset?" */
     uint32_t tem_espelho;            /* do residente: o jogo pede memoria para o espelho da TV (GetMirroringDisplayBuffer...) */
+    _Alignas(8) uint64_t look;       /* vr_start.h: what the crash record should also show, VRS_SIZE bytes; 0 = nothing */
     /* o jogo quebrou: 0 nada, 1 o modulo escreveu e espera, 2 o residente ja anotou */
     _Alignas(8) uint32_t queda;
     uint32_t queda_sinal;
@@ -42,6 +43,7 @@ typedef struct {
     uint64_t magica;
     uint64_t importa, trocas, conversa, iniciar, retomar, livre, vazias;   /* vazias: MOD_VAZIAS enderecos de funcao */
     uint64_t abertura, abertura_real;   /* abertura.h: a nossa funcao, e a vaga com a do jogo */
+    uint64_t vr_start;               /* vr_start.h: vrs_back */
     uint32_t nimporta, ntrocas;
     uint32_t pc_ip;                  /* do residente: ordem da rede */
     uint32_t opcoes;                 /* chaves de teste, MOD_OP_* */

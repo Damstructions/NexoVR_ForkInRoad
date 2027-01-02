@@ -3,6 +3,7 @@
  * Roda no PC, com relogio simulado: 10 minutos de sessao do jeito que o
  * app_vr.c do PS5VR usa o headset. */
 #include "../src/fantasma.h"
+#include "../src/full_stick.h"
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -37,6 +38,42 @@ int main(void)
     CHECK(fan_sceVideoOutRegisterBuffers2(vh, 0, 0, bufs, 3, NULL, 0x10, NULL) == 0);
     CHECK(fan_sceHmd2ReprojectionSetRenderConfig(1, 0, 0) == 0);
     CHECK(fan_sceHmd2ReprojectionSetRenderConfig(0, 0, 0) != 0);
+    {   /* a stick is stretched to the very end, each way; the middle stays and nothing goes back */
+        CHECK(full_stick(128) == 128 && full_stick(1) == 0 && full_stick(0) == 0 && full_stick(20) == 0 && full_stick(255) == 255 && full_stick(236) == 255);
+        for (int i = 1; i < 256; i++)
+            CHECK(full_stick((uint8_t)i) >= full_stick((uint8_t)(i - 1)));
+        CHECK((game_fixes("PPSA01556") & FIX_FULL_STICKS) && !(game_fixes("PPSA07411") & FIX_FULL_STICKS));
+    }
+    {   /* Resident Evil Village: answers filled to the end, nothing past them; every other game as before */
+        uint32_t ask[18] = {0x48}, need[9];
+        uint8_t g3[0x30] = {0x30}, r3[0x200];
+        const uint64_t tag = 0x1122334455ull;
+        memcpy(g3 + 0x20, &tag, 8);
+        CHECK(!(game_fixes("PPSA07411") & FIX_FULL_ANSWERS) && !game_fixes("PPSA00000"));
+        for (int on = 1; on >= 0; on--) {
+            fan_fixes = on ? game_fixes("PPSA01556") : 0;
+            memset(need, 0xAA, sizeof need);
+            CHECK(fan_sceVrTracker2QueryMemory(ask, need) == 0 && need[1] == (on ? 32u : 1u) << 20 && need[2] == 0x10000);
+            CHECK(need[0] == (on ? 32 : 0xAAAAAAAA) && need[7] == (on ? 0 : 0xAAAAAAAA) && need[8] == 0xAAAAAAAA);
+            memset(info, 0xAA, sizeof info);
+            CHECK(fan_sceHmd2GetDeviceInformation(info) == 0 && *(int32_t *)(info + 4) == on && info[28] == 0xAA);
+            CHECK(fan_sceHmd2GetFieldOfViewWithoutHandle(fov) == 0 && (fov[2] == fov[3]) == on && (fov[0] > 1.8f) == on && fov[1] > 1.18f && fov[1] < 1.85f);
+            const int who[2] = {hmd, 0x0e030000};
+            uint8_t pad[40], where[0x40];
+            for (int i = 0; i < 2; i++) {        /* the controllers: which hand, the stick's dead zone, connected */
+                memset(pad, 0xAA, sizeof pad);
+                CHECK(fan_scePadVrControllerGetDeviceInformation(0x0e030000 + i, pad) == 0 && pad[0] == (on ? i + 1 : 0) && pad[32] == 0xAA);
+                CHECK(pad[4] == (on ? 13 : 0) && pad[6] == (on ? pad[7] : 0) && pad[8] == (on ? 0 : 0xAA));
+            }
+            CHECK(fan_sceVrTracker2LocateCoordinateSystem(0, where) == 0 && *(uint32_t *)(where + 0x0c) == (on ? (uint32_t)fan_coordenadas : 0));
+            for (int i = 0; i < 2; i++) {
+                memcpy(g3 + 4, &who[i], 4);
+                memset(r3, 0xAA, sizeof r3);
+                CHECK(fan_sceVrTracker2GetResult(g3, r3) == 0 && r3[0x1a8] == 0xAA);
+                CHECK(r3[0x1a7] == (on || !i ? 0 : 0xAA) && (*(uint64_t *)(r3 + 0x58) == tag) == on);
+            }
+        }
+    }
 
     /* 10 minutos no ritmo do app (intervalos de 16667 us com tremida) */
     uint64_t last_t = 0, next = now;
@@ -234,6 +271,13 @@ int main(void)
             QUADRO(5, 3);
             CHECK(u.num_mundo == 0 && u.num_cima == 4 && !u.painel && !u.aviso && u.npanels == 3 && u.tan2[0][0] == 1.25f);
             CHECK(u.panels[0].num == 1 && u.panels[2].num == 3 && u.panels[2].alpha == 1 && u.panels[2].crop[1][2] == 1);
+            c5[1][0x30] = 2;             /* a panel of mode 2: opaque, except in Village, where it keeps its transparency */
+            QUADRO(5, 3);
+            CHECK(u.npanels == 3 && u.panels[0].alpha == 3 && !(fan_fixes & FIX_CLEAR_PANELS));
+            fan_fixes |= game_fixes("PPSA01556") & FIX_CLEAR_PANELS;
+            QUADRO(5, 3);
+            CHECK(fan_fixes & FIX_CLEAR_PANELS && u.npanels == 3 && u.panels[0].alpha == 1 && u.panels[1].alpha == 1);
+            fan_fixes &= ~FIX_CLEAR_PANELS, c5[1][0x30] = 1;
             memcpy(c5[1], c5[4], 0x148), memset(c5[4], 0, 0x148);      /* the eye pair before two panels: the last goes over it */
             QUADRO(5, 3);
             CHECK(u.num_cima == 4 && u.npanels == 0 && u.aviso == 1 && u.num_aviso == 3);

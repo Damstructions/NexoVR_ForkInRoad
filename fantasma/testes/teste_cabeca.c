@@ -310,6 +310,26 @@ int main(int argc, char **argv)
         const uint32_t other = 99; memcpy(m + 8, &other, 4); CHECK(cab_palms(m, 80, now) == 0);
         memcpy(m + 8, &ses, 4); CHECK(cab_palms(m, 80, now) == 1);
     }
+    {   /* eye tracking: straight ahead until the headset follows the eyes, held over a blink, then back to ahead */
+        uint8_t m[80] = {0}; uint32_t sq = 1; cab_estado e; cab_ler(&e);
+        const uint32_t ses = e.sessao; float d[3];
+        const float look[3] = {0.3f, 0.4f, -sqrtf(0.75f)}, back[3] = {0, 0.6f, 0.8f}, zero[3] = {0};
+        CHECK(cab_gaze_at(d) == 0 && d[0] == 0 && d[1] == 0 && d[2] == -1);
+        memcpy(m, "FANG", 4); memcpy(m + 4, &sq, 4); memcpy(m + 8, &ses, 4); memcpy(m + 24, look, 12);
+        CHECK(cab_gaze(m, 80, now) == 1 && cab_gaze(m, 80, now) == 0);                   /* the same one again */
+        CHECK(cab_gaze_at(d) == 1);
+        for (int i = 0; i < 3; i++) CHECK(fabsf(d[i] - look[i]) < 1e-5f);
+        now += 290000; CHECK(cab_gaze_at(d) == 1 && fabsf(d[1] - look[1]) < 1e-5f);      /* a blink */
+        now += 260000; CHECK(cab_gaze_at(d) == 1 && d[1] > 0.05f && d[1] < 0.35f);       /* on the way back */
+        CHECK(fabsf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2] - 1) < 1e-5f);
+        now += 260000; CHECK(cab_gaze_at(d) == 0 && d[0] == 0 && d[1] == 0 && d[2] == -1);
+        sq = 2; memcpy(m + 4, &sq, 4); memcpy(m + 24, back, 12); CHECK(cab_gaze(m, 80, now) == 0);   /* behind the head */
+        memcpy(m + 24, zero, 12); CHECK(cab_gaze(m, 80, now) == 0);
+        memset(m + 24, 0xff, 4); CHECK(cab_gaze(m, 80, now) == 0);                       /* NaN */
+        memcpy(m + 24, look, 12); CHECK(cab_gaze(m, 79, now) == 0);
+        const uint32_t other = 99; memcpy(m + 8, &other, 4); CHECK(cab_gaze(m, 80, now) == 0 && cab_gaze_at(d) == 0);
+        memcpy(m + 8, &ses, 4); CHECK(cab_gaze(m, 80, now) == 1 && cab_gaze_at(d) == 1);
+    }
     printf("%s: pior erro de previsao %.2f graus e %.1f mm, com 100 graus/s, 30 ms adiante e 2%% de perda\n", fails ? "FALHOU" : "OK", pior, pior_x * 1000);
     return fails != 0;
 }

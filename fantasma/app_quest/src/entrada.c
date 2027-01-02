@@ -5,6 +5,7 @@
 #include "comum.h"
 #include "nexo.h"
 #include "haptics.h"
+#include "stick_chord.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -21,6 +22,7 @@ static uint32_t s_seq;
 static uint16_t s_centrar;
 static double s_juntos, s_options, s_pedido_centro, s_tremendo[2];   /* s_pedido_centro: segura o Options pelo jogo ate aqui */
 static hap_hand s_hap[2];
+static stick_chord s_chord;
 static uint32_t s_fanq_visto;
 static int s_presente[2];
 static struct { float p[3], q[4]; double quando; int tem; } s_ultima[2];
@@ -218,6 +220,63 @@ static void send_palms(XrSpace chao, XrTime xt, double agora, int foco)
     rede_para_ps5(d);
 }
 
+/* -- eye tracking: where the player looks, in the head's space ("FANG", src/cabeca.h) -- */
+static XrAction a_gaze;
+static XrSpace s_gaze;            /* null = this headset does not follow the eyes, or refused */
+int entrada_has_gaze(void) { return s_gaze != XR_NULL_HANDLE; }
+
+/* Whether the headset follows the eyes is what the runtime says, not the model. Before the action set is attached. */
+static int gaze_supported(XrInstance in, XrSystemId sis)
+{
+    XrSystemEyeGazeInteractionPropertiesEXT gp = {.type = XR_TYPE_SYSTEM_EYE_GAZE_INTERACTION_PROPERTIES_EXT};
+    XrSystemProperties sp = {.type = XR_TYPE_SYSTEM_PROPERTIES, .next = &gp};
+    const XrResult r = xrGetSystemProperties(in, sis, &sp);
+    if (r != XR_SUCCESS || !gp.supportsEyeGazeInteraction) {
+        LOGI("gaze: the runtime has the extension, but no eye tracking on this headset (%d)", r);
+        return 0;
+    }
+    return 1;
+}
+
+static void send_gaze(XrSession se, XrSpace head, XrTime xt, double agora)
+{
+    static int before = -1;
+    static unsigned said, frames, seen;
+    static double since;
+    int ok = 0;
+    if (!s_gaze || !g_aj.gaze) return;
+    XrActionStateGetInfo gi = {.type = XR_TYPE_ACTION_STATE_GET_INFO, .action = a_gaze};
+    XrActionStatePose st = {.type = XR_TYPE_ACTION_STATE_POSE};
+    XrSpaceLocation l = {.type = XR_TYPE_SPACE_LOCATION};
+    /* valid but not tracked is the runtime's guess (eyes shut): not sent, and the PS5 holds the last one over a blink */
+    const XrSpaceLocationFlags need = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT;
+    if (xrGetActionStatePose(se, &gi, &st) == XR_SUCCESS && st.isActive && xrLocateSpace(s_gaze, head, xt, &l) == XR_SUCCESS &&
+        (l.locationFlags & need) == need) {
+        const XrQuaternionf q = l.pose.orientation;   /* -z of the gaze's space, turned by q */
+        const float d[3] = {-2 * (q.x * q.z + q.w * q.y), -2 * (q.y * q.z - q.w * q.x), -(1 - 2 * (q.x * q.x + q.y * q.y))};
+        uint8_t m[80] = {0};
+        memcpy(m, "FANG", 4);
+        por32(m, 4, s_seq);
+        por32(m, 8, atomic_load(&g_sessao));
+        por64(m, 16, (uint64_t)llround(agora * 1000.0));
+        porf(m, 24, d, 3);
+        rede_para_ps5(m);
+        ok = 1;
+    }
+    frames++;
+    seen += (unsigned)ok;
+    if (ok != before && said < 10) {
+        said++;
+        LOGI("gaze: the eyes are %s", ok ? "followed" : st.isActive ? "not seen" : "not given to the app");
+    }
+    before = ok;
+    if (agora - since > 60000) {
+        if (since > 0) LOGI("gaze: eyes followed in %u of %u frames", seen, frames);
+        since = agora;
+        frames = seen = 0;
+    }
+}
+
 /* what a controller has, for one interaction profile. Refused = that controller only; the others go on */
 typedef struct { XrAction *a; const char *c; } ligacao;
 static void sugerir(XrInstance in, const char *perfil, const ligacao *l, uint32_t n)
@@ -232,7 +291,7 @@ static void sugerir(XrInstance in, const char *perfil, const ligacao *l, uint32_
     if (r != XR_SUCCESS) LOGW("controles: ligacoes recusadas em %s (%d)", perfil, r);
 }
 
-int entrada_criar(XrInstance in, XrSession se, int frame_controls)
+int entrada_criar(XrInstance in, XrSystemId sis, XrSession se, int frame_controls, int has_gaze)
 {
     XrActionSetCreateInfo ci = {.type = XR_TYPE_ACTION_SET_CREATE_INFO, .priority = 0};
     snprintf(ci.actionSetName, sizeof ci.actionSetName, "jogo");
@@ -300,6 +359,21 @@ int entrada_criar(XrInstance in, XrSession se, int frame_controls)
         {&a_vibrar, "/user/hand/left/output/haptic"},         {&a_vibrar, "/user/hand/right/output/haptic"},
     };
     if (frame_controls) sugerir(in, "/interaction_profiles/valve/frame_controller_valve", F, sizeof F / sizeof F[0]);
+    if (has_gaze && gaze_supported(in, sis)) {
+        XrActionCreateInfo gc = {.type = XR_TYPE_ACTION_CREATE_INFO, .actionType = XR_ACTION_TYPE_POSE_INPUT};
+        snprintf(gc.actionName, sizeof gc.actionName, "gaze");
+        snprintf(gc.localizedActionName, sizeof gc.localizedActionName, "Eye gaze");
+        XrResult gr = xrCreateAction(s_conj, &gc, &a_gaze);
+        if (gr == XR_SUCCESS) {
+            const ligacao g[] = {{&a_gaze, "/user/eyes_ext/input/gaze_ext/pose"}};
+            sugerir(in, "/interaction_profiles/ext/eye_gaze_interaction", g, 1);
+            const XrActionSpaceCreateInfo gs = {.type = XR_TYPE_ACTION_SPACE_CREATE_INFO, .action = a_gaze,
+                                                .poseInActionSpace = {.orientation.w = 1}};
+            gr = xrCreateActionSpace(se, &gs, &s_gaze);
+        }
+        if (gr != XR_SUCCESS) s_gaze = XR_NULL_HANDLE;
+        LOGI("gaze: this headset follows the eyes; %s (%d)", s_gaze ? "ready" : "the runtime refused it to the app", gr);
+    }
     for (int m = 0; m < 2; m++) {
         XrActionSpaceCreateInfo sc = {.type = XR_TYPE_ACTION_SPACE_CREATE_INFO, .subactionPath = s_mao[m],
                                       .poseInActionSpace = {.orientation.w = 1}};
@@ -326,6 +400,7 @@ void entrada_nova_sessao(void)
     s_segura = 0;
     s_tremendo[0] = s_tremendo[1] = 0;
     memset(s_hap, 0, sizeof s_hap);
+    memset(&s_chord, 0, sizeof s_chord);
     pthread_mutex_lock(&g_ps5.trava);
     memset(g_ps5.envios, 0, sizeof g_ps5.envios);
     memset(g_ps5.desenhos, 0, sizeof g_ps5.desenhos);
@@ -449,6 +524,17 @@ static void enviar_maos(XrSession se, XrSpace chao, XrTime xt, double t, double 
     const int dois = s_presente[0] && s_presente[1] && booleano(se, a_stick_clique, 0) && booleano(se, a_stick_clique, 1);
     s_juntos = dois ? agora : 0;
     s_options = dois || agora < s_pedido_centro ? agora + 1 : 0;
+    const int chord = stick_chord_game(g_bib.aberto);
+    stick_chord_out ch = {0};
+    if (chord) {
+        const int down[2] = {s_presente[0] && booleano(se, a_stick_clique, 0), s_presente[1] && booleano(se, a_stick_clique, 1)};
+        ch = stick_chord_step(&s_chord, agora, down);
+        if (ch.centre && !menu) {
+            LOGI("controles: recentralizar (os dois analogicos segurados)");
+            entrada_recentrar();
+        }
+    } else
+        memset(&s_chord, 0, sizeof s_chord);
     for (int m = 0; m < 2; m++) {
         uint8_t d[80] = {0};
         memcpy(d, "FANC", 4);
@@ -466,12 +552,12 @@ static void enviar_maos(XrSession se, XrSpace chao, XrTime xt, double t, double 
             if (apt > 0.5f) bt |= 2;
             if (booleano(se, a_baixo, m)) bt |= 4;
             if (booleano(se, a_cima, m)) bt |= 8;
-            if (booleano(se, a_stick_clique, m) && !s_juntos) bt |= 16;
+            if (chord ? ch.click[m] : booleano(se, a_stick_clique, m) && !s_juntos) bt |= 16;
             if (booleano(se, a_gat_toque, m)) tq |= 1;
             if (apt > 0.05f) tq |= 2;   /* o Touch nao tem toque no aperto: vale encostar */
             if (booleano(se, a_baixo_toque, m)) tq |= 4;
             if (booleano(se, a_cima_toque, m)) tq |= 8;
-            if (booleano(se, a_stick_toque, m)) tq |= 16;
+            if (booleano(se, a_stick_toque, m) && !ch.quiet) tq |= 16;
             /* Options: os dois analogicos apertados (o botao de menu abre o menu do NexoVR) */
             if (m && agora < s_options) bt |= 32;
             if (!menu) {   /* com o menu aberto, nada de botao vai para o jogo */
@@ -485,7 +571,7 @@ static void enviar_maos(XrSession se, XrSpace chao, XrTime xt, double t, double 
             const int tem_eixo = xrGetActionStateVector2f(se, &gi, &sv) == XR_SUCCESS && sv.isActive;
             s_eixo_menu[m][0] = tem_eixo ? sv.currentState.x : 0.0f;
             s_eixo_menu[m][1] = tem_eixo ? sv.currentState.y : 0.0f;
-            if (!menu && tem_eixo) {
+            if (!menu && tem_eixo && !ch.quiet) {
                 d[78] = eixo(sv.currentState.x);
                 d[79] = eixo(-sv.currentState.y);   /* como no navegador: para baixo cresce */
             }
@@ -539,12 +625,13 @@ static void enviar_maos(XrSession se, XrSpace chao, XrTime xt, double t, double 
     }
 }
 
-void entrada_quadro(XrSession se, XrSpace chao, XrTime xt, const XrPosef *cabeca, int posicao, float olhos, int foco)
+void entrada_quadro(XrSession se, XrSpace chao, XrSpace head, XrTime xt, const XrPosef *cabeca, int posicao, float olhos, int foco)
 {
     const double t = (double)xt / 1e6, agora = agora_ms();
     enviar_cabeca(cabeca, posicao, olhos, t, agora);
     send_palms(chao, xt, agora, foco);
     enviar_maos(se, chao, xt, t, agora, foco);
+    if (foco) send_gaze(se, head, xt, agora);   /* after the actions were synced */
 }
 
 /* o campo de visao ("FANV"), de vez em quando: o PS5 so desenha o que aparece, com folga para virar */
